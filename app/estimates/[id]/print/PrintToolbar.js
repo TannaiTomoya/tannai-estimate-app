@@ -6,7 +6,12 @@ import { LABOR_LABEL } from "@/lib/company";
 import { externalBrowserUrl } from "@/lib/in-app-browser";
 import styles from "./print.module.css";
 
-export default function PrintToolbar({ estimateId, showDetail, inApp }) {
+export default function PrintToolbar({
+  estimateId,
+  showDetail,
+  inApp,
+  laborLabel = LABOR_LABEL,
+}) {
   const [printHelp, setPrintHelp] = useState(false);
 
   const pdfHref = `/estimates/${estimateId}/pdf${showDetail ? "?detail=1" : ""}`;
@@ -31,7 +36,7 @@ export default function PrintToolbar({ estimateId, showDetail, inApp }) {
           href={`/estimates/${estimateId}/print${showDetail ? "" : "?detail=1"}`}
           className={styles.toolbarLink}
         >
-          {showDetail ? `${LABOR_LABEL}の内訳を隠す` : `${LABOR_LABEL}の内訳を表示`}
+          {showDetail ? `${laborLabel}の内訳を隠す` : `${laborLabel}の内訳を表示`}
         </Link>
       </div>
 

@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { detectInAppBrowser } from "@/lib/in-app-browser";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
-import { getCompany } from "@/lib/company";
+import { getCompany, normalizeLaborLabel } from "@/lib/company";
 import { buildQuoteView, formatJaDate, formatYenPlain } from "@/lib/estimate-print";
 import { describeDbError } from "@/lib/db-error";
 import PrintToolbar from "./PrintToolbar";
@@ -56,6 +56,7 @@ export default async function EstimatePrintPage({ params, searchParams }) {
     .order("sort_order", { ascending: true });
 
   const company = getCompany();
+  const laborLabel = normalizeLaborLabel(estimate.labor_label);
   const { lines, note, taxPercent, validDays, staffName } = buildQuoteView(
     estimate,
     materials,
@@ -67,7 +68,12 @@ export default async function EstimatePrintPage({ params, searchParams }) {
 
   return (
     <main className={styles.wrap}>
-      <PrintToolbar estimateId={id} showDetail={showDetail} inApp={inApp} />
+      <PrintToolbar
+        estimateId={id}
+        showDetail={showDetail}
+        inApp={inApp}
+        laborLabel={laborLabel}
+      />
 
       {missingCompany ? (
         <p className={`${styles.warn} no-print`}>

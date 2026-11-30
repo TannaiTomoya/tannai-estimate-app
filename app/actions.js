@@ -11,7 +11,12 @@ import {
   WORKLOAD_OPTIONS,
 } from "@/lib/constants";
 import { computeEstimateTotals } from "@/lib/estimate-calc";
-import { DEFAULT_MATERIAL_UNIT, defaultValidUntil, getCompany } from "@/lib/company";
+import {
+  DEFAULT_MATERIAL_UNIT,
+  defaultValidUntil,
+  getCompany,
+  normalizeLaborLabel,
+} from "@/lib/company";
 import { describeDbError } from "@/lib/db-error";
 
 export async function loginAction(formData) {
@@ -259,6 +264,7 @@ export async function saveEstimateAction(payload) {
     valid_until: input.validUntil,
     customer_note: input.customerNote,
     staff_name: input.staffName,
+    labor_label: normalizeLaborLabel(input.laborLabel),
   };
 
   // ---- 本体＋材料明細を 1 トランザクションで保存（supabase/migrations/0003） ----

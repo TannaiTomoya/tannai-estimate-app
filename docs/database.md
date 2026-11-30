@@ -64,6 +64,7 @@ auth.users (1)
 | `recommended_price_label` | `text` | YES | 推奨の根拠ライン名（例: 会社維持ライン） |
 | `unit_price` | `integer` | NO | 採用単価（円） |
 | `labor_cost` | `integer` | NO | 工賃（円） |
+| `labor_label` | `text` | NO | 見積書の作業費品名。既定「作業代」。候補: 作業代／修理費／塗装費／整備費／溶接費／加工費 |
 | `material_markup_rate` | `numeric(6,2)` | NO | 材料の掛け率。デフォルト `1.00` |
 | `material_purchase_total` | `integer` | NO | 材料仕入れ合計（円）。デフォルト `0` |
 | `material_cost` | `integer` | NO | 材料費（仕入れ合計 × 掛け率）（円）。デフォルト `0` |

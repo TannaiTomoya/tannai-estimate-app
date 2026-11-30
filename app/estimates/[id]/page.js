@@ -7,6 +7,7 @@ import {
   WORKLOAD_LABELS,
 } from "@/lib/constants";
 import { calcResultDiff } from "@/lib/estimate-calc";
+import { normalizeLaborLabel } from "@/lib/company";
 import styles from "@/components/estimate-form.module.css";
 
 export const metadata = {
@@ -150,7 +151,7 @@ export default async function EstimateDetailPage({ params }) {
         ) : null}
         <ul className={styles.summaryList}>
           <li>
-            <span>工賃</span>
+            <span>{normalizeLaborLabel(estimate.labor_label)}</span>
             <span>{yen(estimate.labor_cost)}</span>
           </li>
           <li>

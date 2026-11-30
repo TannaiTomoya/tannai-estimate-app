@@ -15,9 +15,12 @@ import { saveEstimateAction } from "@/app/actions";
 import { formatYen, validateMoneyInput } from "@/lib/money-input";
 import {
   DEFAULT_MATERIAL_UNIT,
+  LABOR_LABEL,
+  LABOR_LABEL_OPTIONS,
   MATERIAL_UNIT_OPTIONS,
   daysBetween,
   defaultValidUntil,
+  normalizeLaborLabel,
 } from "@/lib/company";
 import MoneyField from "./MoneyField";
 import styles from "./estimate-form.module.css";
@@ -53,6 +56,7 @@ function mapInitial(initial, validDays, defaultStaff) {
       validUntil: defaultValidUntil(today, validDays),
       customerNote: "",
       staffName: defaultStaff || "",
+      laborLabel: LABOR_LABEL,
       workerCount: 1,
       plannedDays: 1,
       workload: "medium",
@@ -84,6 +88,7 @@ function mapInitial(initial, validDays, defaultStaff) {
       defaultValidUntil(initial.estimate_date || todayString(), validDays),
     customerNote: initial.customer_note || "",
     staffName: initial.staff_name || defaultStaff || "",
+    laborLabel: normalizeLaborLabel(initial.labor_label),
     workerCount: initial.worker_count ?? 1,
     plannedDays: initial.planned_days ?? 1,
     workload: initial.workload || "medium",
@@ -201,6 +206,7 @@ export default function EstimateForm({
       validUntil: form.validUntil,
       customerNote: form.customerNote,
       staffName: form.staffName,
+      laborLabel: form.laborLabel,
       workerCount: form.workerCount,
       plannedDays: form.plannedDays,
       workload: form.workload,
@@ -377,6 +383,20 @@ export default function EstimateForm({
 
       <section className={styles.section}>
         <h2>3. 単価と工賃（参考）</h2>
+        <div className={styles.field}>
+          <label htmlFor="laborLabel">見積書の品名（件名に合わせて選択）</label>
+          <select
+            id="laborLabel"
+            value={form.laborLabel}
+            onChange={(e) => updateField("laborLabel", e.target.value)}
+          >
+            {LABOR_LABEL_OPTIONS.map((label) => (
+              <option key={label} value={label}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
         <p className={styles.hint}>
           推奨単価（参考）: ¥{totals.recommended.price.toLocaleString("ja-JP")}
           {totals.recommended.maxPrice
