@@ -38,6 +38,7 @@ export async function GET(request, { params }) {
     .from("estimates")
     .select("*")
     .eq("id", id)
+    .eq("user_id", user.id)
     .maybeSingle();
   if (error) return textResponse(describeDbError(error, "pdf.estimates.select"), 500);
   if (!estimate) return textResponse("見積もりが見つかりません。", 404);

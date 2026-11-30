@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
 import { logoutAction } from "@/app/actions";
+import DeleteEstimateButton from "@/components/DeleteEstimateButton";
 import { STATUS_LABELS } from "@/lib/constants";
 import { describeDbError } from "@/lib/db-error";
 import styles from "./estimates.module.css";
@@ -36,6 +37,7 @@ export default async function EstimatesPage() {
       .select(
         "id, estimate_date, title, customer_name, total_with_tax, status",
       )
+      .eq("user_id", user.id)
       .order("estimate_date", { ascending: false })
       .order("created_at", { ascending: false });
 
@@ -97,6 +99,7 @@ export default async function EstimatesPage() {
                 <th>合計（税込）</th>
                 <th>ステータス</th>
                 <th>実績</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -112,6 +115,13 @@ export default async function EstimatesPage() {
                   <td>{formatYen(item.total_with_tax)}</td>
                   <td>{STATUS_LABELS[item.status] || item.status}</td>
                   <td>{resultIds.has(item.id) ? "入力済み" : "未入力"}</td>
+                  <td>
+                    <DeleteEstimateButton
+                      estimateId={item.id}
+                      title={item.title}
+                      className={styles.deleteButton}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>

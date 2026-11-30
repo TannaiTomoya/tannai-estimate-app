@@ -30,6 +30,7 @@ export default async function EstimateResultPage({ params }) {
     .from("estimates")
     .select("*")
     .eq("id", id)
+    .eq("user_id", user.id)
     .maybeSingle();
 
   if (!estimate) notFound();

@@ -8,6 +8,7 @@ import {
 } from "@/lib/constants";
 import { calcResultDiff } from "@/lib/estimate-calc";
 import { normalizeLaborLabel } from "@/lib/company";
+import DeleteEstimateButton from "@/components/DeleteEstimateButton";
 import styles from "@/components/estimate-form.module.css";
 
 export const metadata = {
@@ -39,6 +40,7 @@ export default async function EstimateDetailPage({ params }) {
     .from("estimates")
     .select("*")
     .eq("id", id)
+    .eq("user_id", user.id)
     .maybeSingle();
 
   if (!estimate) notFound();
@@ -80,6 +82,11 @@ export default async function EstimateDetailPage({ params }) {
         <Link className={styles.button} href={`/estimates/${id}/result`}>
           実績入力
         </Link>
+        <DeleteEstimateButton
+          estimateId={id}
+          title={estimate.title}
+          className={styles.buttonDanger}
+        />
       </div>
 
       <section className={styles.section}>

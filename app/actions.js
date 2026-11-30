@@ -18,6 +18,7 @@ import {
   normalizeLaborLabel,
 } from "@/lib/company";
 import { describeDbError } from "@/lib/db-error";
+import { deleteOwnedEstimate } from "@/lib/estimate-delete";
 
 export async function loginAction(formData) {
   const password = String(formData.get("password") || "");
@@ -64,6 +65,35 @@ export async function logoutAction() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");
+}
+
+/** 所有者の見積もりだけ完全削除（材料・実績は CASCADE）。他人の ID は not_found */
+export async function deleteEstimateAction(estimateId) {
+  const auth = await requireUser();
+  if (auth.error) {
+    if (auth.error.includes("ログイン")) redirect("/login");
+    return { error: auth.error };
+  }
+
+  const id = String(estimateId || "").trim();
+  const result = await deleteOwnedEstimate(auth.supabase, {
+    id,
+    userId: auth.user.id,
+  });
+
+  if (!result.ok) {
+    if (result.code === "not_found") {
+      return { error: "見積もりが見つかりません。" };
+    }
+    if (result.code === "db_error") {
+      return {
+        error: describeDbError(result.error, "estimates.delete"),
+      };
+    }
+    return { error: "削除できませんでした。" };
+  }
+
+  redirect("/estimates");
 }
 
 function toInt(value, fallback = 0) {

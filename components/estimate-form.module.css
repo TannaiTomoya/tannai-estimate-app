@@ -384,6 +384,25 @@
   border-color: var(--border);
 }
 
+.buttonDanger {
+  background: transparent;
+  color: #ff8a8a;
+  border: 1px solid rgba(255, 138, 138, 0.45);
+  border-radius: 2px;
+  padding: 0.8rem 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.buttonDanger:hover:not(:disabled) {
+  background: rgba(255, 80, 80, 0.12);
+}
+
+.buttonDanger:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
