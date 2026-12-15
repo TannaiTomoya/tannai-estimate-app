@@ -3,11 +3,14 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
 import {
+  PRICING_MODE_SHORT,
+  SHORT_WORK_OPTIONS,
   STATUS_LABELS,
   WORKLOAD_LABELS,
 } from "@/lib/constants";
 import { calcResultDiff } from "@/lib/estimate-calc";
 import { normalizeLaborLabel } from "@/lib/company";
+import { formatYenInclTax } from "@/lib/money-input";
 import DeleteEstimateButton from "@/components/DeleteEstimateButton";
 import styles from "@/components/estimate-form.module.css";
 
@@ -108,20 +111,39 @@ export default async function EstimateDetailPage({ params }) {
       <section className={styles.section}>
         <h2>作業条件・単価</h2>
         <div className={styles.detailBlock}>
-          <p>
-            人数 {estimate.worker_count} / 日数 {estimate.planned_days} / 負荷{" "}
-            {WORKLOAD_LABELS[estimate.workload] || estimate.workload}
-          </p>
+          {estimate.pricing_mode === PRICING_MODE_SHORT ? (
+            <>
+              <p>見積種類: 短時間（農家・個人向け）</p>
+              <p>
+                作業時間:{" "}
+                {SHORT_WORK_OPTIONS.find(
+                  (o) => o.id === Number(estimate.short_work_option_id),
+                )?.label || "—"}
+              </p>
+              <p>
+                工賃（税抜）: {yen(estimate.labor_cost)} / 税込表示:{" "}
+                {formatYenInclTax(estimate.labor_cost)}
+              </p>
+            </>
+          ) : (
+            <>
+              <p>見積種類: 通常</p>
+              <p>
+                人数 {estimate.worker_count} / 日数 {estimate.planned_days} / 負荷{" "}
+                {WORKLOAD_LABELS[estimate.workload] || estimate.workload}
+              </p>
+              <p>
+                推奨単価: {yen(estimate.recommended_unit_price)}（
+                {estimate.recommended_price_label || "—"}）
+              </p>
+              <p>採用単価: {yen(estimate.unit_price)}</p>
+            </>
+          )}
           <p>
             消耗品込み: {estimate.includes_consumables ? "はい" : "いいえ"} /
             技術料込み: {estimate.includes_tech_fee ? "はい" : "いいえ"}
           </p>
           <p>作業内容: {estimate.work_description || "—"}</p>
-          <p>
-            推奨単価: {yen(estimate.recommended_unit_price)}（
-            {estimate.recommended_price_label || "—"}）
-          </p>
-          <p>採用単価: {yen(estimate.unit_price)}</p>
         </div>
       </section>
 

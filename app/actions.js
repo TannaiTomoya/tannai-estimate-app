@@ -6,11 +6,16 @@ import { isAuthSkipEnabled } from "@/lib/auth-skip";
 import { INTERNAL_ADMIN_EMAIL, getAdminPassword } from "@/lib/admin-auth";
 import {
   MARKUP_RATE_OPTIONS,
+  PRICING_MODE_SHORT,
   STATUS_OPTIONS,
   TAX_RATE,
   WORKLOAD_OPTIONS,
 } from "@/lib/constants";
-import { computeEstimateTotals } from "@/lib/estimate-calc";
+import {
+  computeEstimateTotals,
+  getShortWorkOption,
+  normalizePricingMode,
+} from "@/lib/estimate-calc";
 import {
   DEFAULT_MATERIAL_UNIT,
   defaultValidUntil,
@@ -212,6 +217,8 @@ export async function saveEstimateAction(payload) {
     reasonManpower: String(payload.reasonManpower || "").trim() || null,
     reasonDelivery: String(payload.reasonDelivery || "").trim() || null,
     status: STATUS_VALUES.has(payload.status) ? payload.status : "draft",
+    pricingMode: normalizePricingMode(payload.pricingMode),
+    shortWorkOptionId: toInt(payload.shortWorkOptionId, 0) || null,
   };
   const materials = parseMaterials(rawMaterials);
 
@@ -241,8 +248,14 @@ export async function saveEstimateAction(payload) {
     return { error: "マイナスの値は入力できません。" };
   }
 
+  if (input.pricingMode === PRICING_MODE_SHORT && !getShortWorkOption(input.shortWorkOptionId)) {
+    return { error: "短時間作業の時間帯を選んでください。" };
+  }
+
   // ---- サーバ側で再計算 ----
   const totals = computeEstimateTotals({
+    pricingMode: input.pricingMode,
+    shortWorkOptionId: input.shortWorkOptionId,
     workload: input.workload,
     includesConsumables: input.includesConsumables,
     includesTechFee: input.includesTechFee,
@@ -266,15 +279,16 @@ export async function saveEstimateAction(payload) {
     work_location: input.workLocation,
     estimate_date: input.estimateDate,
     delivery_date: input.deliveryDate,
-    worker_count: input.workerCount,
-    planned_days: input.plannedDays,
+    worker_count: input.pricingMode === PRICING_MODE_SHORT ? 1 : input.workerCount,
+    planned_days: input.pricingMode === PRICING_MODE_SHORT ? 0 : input.plannedDays,
     workload: input.workload,
     includes_consumables: input.includesConsumables,
     includes_tech_fee: input.includesTechFee,
     work_description: input.workDescription,
     recommended_unit_price: totals.recommended.price,
     recommended_price_label: totals.recommended.label,
-    unit_price: input.unitPrice,
+    unit_price:
+      input.pricingMode === PRICING_MODE_SHORT ? totals.laborCost : input.unitPrice,
     labor_cost: totals.laborCost,
     material_markup_rate: input.markupRate,
     material_purchase_total: totals.materialPurchaseTotal,
@@ -295,6 +309,8 @@ export async function saveEstimateAction(payload) {
     customer_note: input.customerNote,
     staff_name: input.staffName,
     labor_label: normalizeLaborLabel(input.laborLabel),
+    pricing_mode: totals.pricingMode,
+    short_work_option_id: totals.shortWorkOptionId,
   };
 
   // ---- 本体＋材料明細を 1 トランザクションで保存（supabase/migrations/0003） ----

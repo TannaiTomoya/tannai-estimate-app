@@ -12,10 +12,11 @@
 | `0005_staff_name.sql` | 担当者列 `staff_name` ＋ `save_estimate()` 差し替え | **必須** |
 | `0006_labor_label.sql` | 作業費品名 `labor_label` ＋ `save_estimate()` 差し替え | **必須** |
 | `0007_rls_owner_only.sql` | RLS を所有者のみに変更（削除の抜けを塞ぐ） | **必須**（削除機能） |
+| `0008_short_work_pricing.sql` | 短時間作業モード列 ＋ `save_estimate()` 差し替え | **必須**（農家・個人向け） |
 
 ## 新しい Supabase プロジェクトに構築する場合
 
-1. `0001` → `0002` → `0003` → `0004` → `0005` → `0006` → `0007` を順に実行
+1. `0001` → `0002` → `0003` → `0004` → `0005` → `0006` → `0007` → `0008` を順に実行
 2. Authentication → Users で `admin@tannai-estimate.local` を作成（`docs/supabase-changes.md` 参照）
 3. `.env.local` / Vercel に環境変数を設定（`docs/env-setup.md` 参照）
 

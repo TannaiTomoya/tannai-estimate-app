@@ -3,6 +3,9 @@
 import { useMemo, useState } from "react";
 import {
   MARKUP_RATE_OPTIONS,
+  PRICING_MODE_SHORT,
+  PRICING_MODE_STANDARD,
+  SHORT_WORK_OPTIONS,
   STATUS_OPTIONS,
   UNIT_PRICE_OPTIONS,
   WORKLOAD_OPTIONS,
@@ -10,9 +13,14 @@ import {
 import {
   computeEstimateTotals,
   getRecommendedUnitPrice,
+  normalizePricingMode,
 } from "@/lib/estimate-calc";
 import { saveEstimateAction } from "@/app/actions";
-import { formatYen, validateMoneyInput } from "@/lib/money-input";
+import {
+  formatYen,
+  formatYenInclTax,
+  validateMoneyInput,
+} from "@/lib/money-input";
 import {
   DEFAULT_MATERIAL_UNIT,
   LABOR_LABEL,
@@ -57,6 +65,8 @@ function mapInitial(initial, validDays, defaultStaff) {
       customerNote: "",
       staffName: defaultStaff || "",
       laborLabel: LABOR_LABEL,
+      pricingMode: PRICING_MODE_STANDARD,
+      shortWorkOptionId: 30,
       workerCount: 1,
       plannedDays: 1,
       workload: "medium",
@@ -89,6 +99,8 @@ function mapInitial(initial, validDays, defaultStaff) {
     customerNote: initial.customer_note || "",
     staffName: initial.staff_name || defaultStaff || "",
     laborLabel: normalizeLaborLabel(initial.labor_label),
+    pricingMode: normalizePricingMode(initial.pricing_mode),
+    shortWorkOptionId: Number(initial.short_work_option_id) || 30,
     workerCount: initial.worker_count ?? 1,
     plannedDays: initial.planned_days ?? 1,
     workload: initial.workload || "medium",
@@ -145,9 +157,13 @@ export default function EstimateForm({
     return { fields, materialErrors, hasError };
   }, [form]);
 
+  const isShortMode = form.pricingMode === PRICING_MODE_SHORT;
+
   const totals = useMemo(
     () =>
       computeEstimateTotals({
+        pricingMode: form.pricingMode,
+        shortWorkOptionId: form.shortWorkOptionId,
         workload: form.workload,
         includesConsumables: form.includesConsumables,
         includesTechFee: form.includesTechFee,
@@ -207,6 +223,8 @@ export default function EstimateForm({
       customerNote: form.customerNote,
       staffName: form.staffName,
       laborLabel: form.laborLabel,
+      pricingMode: form.pricingMode,
+      shortWorkOptionId: form.shortWorkOptionId,
       workerCount: form.workerCount,
       plannedDays: form.plannedDays,
       workload: form.workload,
@@ -296,46 +314,87 @@ export default function EstimateForm({
       </section>
 
       <section className={styles.section}>
-        <h2>2. 作業条件</h2>
+        <h2>2. 見積の種類</h2>
+        <p className={styles.explain}>
+          農家さん・個人のお客様向けの短時間作業は「短時間」を選ぶと、時間帯の料金表から選べます。
+          料金は税抜で計算し、ボタンには税込で表示します。
+        </p>
+        <div className={styles.chips}>
+          <button
+            type="button"
+            className={
+              !isShortMode ? styles.chipActive : styles.chip
+            }
+            onClick={() => updateField("pricingMode", PRICING_MODE_STANDARD)}
+          >
+            通常見積
+          </button>
+          <button
+            type="button"
+            className={
+              isShortMode ? styles.chipActive : styles.chip
+            }
+            onClick={() => {
+              setForm((prev) => ({
+                ...prev,
+                pricingMode: PRICING_MODE_SHORT,
+                shortWorkOptionId: prev.shortWorkOptionId || 30,
+                workerCount: 1,
+                plannedDays: 0,
+                unitPrice: 0,
+              }));
+            }}
+          >
+            短時間（農家・個人向け）
+          </button>
+        </div>
+      </section>
+
+      <section className={styles.section}>
+        <h2>3. 作業条件</h2>
         <div className={styles.grid}>
-          <div className={styles.field}>
-            <label htmlFor="workerCount">作業人数</label>
-            <input
-              id="workerCount"
-              type="number"
-              min="0"
-              step="1"
-              value={form.workerCount}
-              onChange={(e) => updateField("workerCount", e.target.value)}
-            />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="plannedDays">
-              想定日数 <span className={styles.unit}>（半日は 0.5）</span>
-            </label>
-            <input
-              id="plannedDays"
-              type="number"
-              min="0"
-              step="0.5"
-              value={form.plannedDays}
-              onChange={(e) => updateField("plannedDays", e.target.value)}
-            />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="workload">作業負荷</label>
-            <select
-              id="workload"
-              value={form.workload}
-              onChange={(e) => updateField("workload", e.target.value)}
-            >
-              {WORKLOAD_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!isShortMode ? (
+            <>
+              <div className={styles.field}>
+                <label htmlFor="workerCount">作業人数</label>
+                <input
+                  id="workerCount"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.workerCount}
+                  onChange={(e) => updateField("workerCount", e.target.value)}
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="plannedDays">
+                  想定日数 <span className={styles.unit}>（半日は 0.5）</span>
+                </label>
+                <input
+                  id="plannedDays"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={form.plannedDays}
+                  onChange={(e) => updateField("plannedDays", e.target.value)}
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="workload">作業負荷</label>
+                <select
+                  id="workload"
+                  value={form.workload}
+                  onChange={(e) => updateField("workload", e.target.value)}
+                >
+                  {WORKLOAD_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : null}
           <div className={styles.field}>
             <label htmlFor="includesConsumables">消耗品を含むか</label>
             <select
@@ -371,18 +430,24 @@ export default function EstimateForm({
             />
           </div>
         </div>
-        <p className={styles.explain}>
-          <strong>延べ人日（のべにんにち）</strong> = 作業人数 × 想定日数。
-          「1人が1日働く」を1と数えた作業量です。
-          <br />
-          今回: {Number(form.workerCount) || 0}人 × {Number(form.plannedDays) || 0}日 ={" "}
-          <strong>{totals.personDays} 人日</strong>
-          。この数に1人1日単価をかけたものが工賃になります。
-        </p>
+        {!isShortMode ? (
+          <p className={styles.explain}>
+            <strong>延べ人日（のべにんにち）</strong> = 作業人数 × 想定日数。
+            「1人が1日働く」を1と数えた作業量です。
+            <br />
+            今回: {Number(form.workerCount) || 0}人 × {Number(form.plannedDays) || 0}日 ={" "}
+            <strong>{totals.personDays} 人日</strong>
+            。この数に1人1日単価をかけたものが工賃になります。
+          </p>
+        ) : (
+          <p className={styles.explain}>
+            短時間作業は時間帯の料金表で工賃を決めます。材料費・消耗品などは下の欄で追加できます。
+          </p>
+        )}
       </section>
 
       <section className={styles.section}>
-        <h2>3. 単価と工賃（参考）</h2>
+        <h2>4. 単価と工賃</h2>
         <div className={styles.field}>
           <label htmlFor="laborLabel">見積書の品名（件名に合わせて選択）</label>
           <select
@@ -397,50 +462,81 @@ export default function EstimateForm({
             ))}
           </select>
         </div>
-        <p className={styles.hint}>
-          推奨単価（参考）: ¥{totals.recommended.price.toLocaleString("ja-JP")}
-          {totals.recommended.maxPrice
-            ? ` 〜 ¥${totals.recommended.maxPrice.toLocaleString("ja-JP")}`
-            : ""}{" "}
-          （{totals.recommended.label}）
-        </p>
-        <p className={styles.hint}>単価候補から選択</p>
-        <div className={styles.chips}>
-          {UNIT_PRICE_OPTIONS.map((price) => (
-            <button
-              key={price}
-              type="button"
-              className={
-                Number(form.unitPrice) === price
-                  ? styles.chipActive
-                  : styles.chip
-              }
-              onClick={() => updateField("unitPrice", price)}
-            >
-              {price === totals.recommended.price ? "★ " : ""}
-              ¥{price.toLocaleString("ja-JP")}
-            </button>
-          ))}
-        </div>
-        <MoneyField
-          id="unitPrice"
-          label="採用する1人1日単価（手動調整可）"
-          value={form.unitPrice}
-          onChange={(v) => updateField("unitPrice", v)}
-          placeholder="例: 50000"
-        />
-        <p className={styles.hint}>
-          推奨との差額:{" "}
-          {formatYen((money.fields.unitPrice.value ?? 0) - totals.recommended.price)}
-        </p>
-        <p className={styles.hint}>
-          工賃 = {totals.personDays} 人日 × {formatYen(money.fields.unitPrice.value ?? 0)} ={" "}
-          <strong>{formatYen(totals.laborCost)}</strong>
-        </p>
+        {isShortMode ? (
+          <>
+            <p className={styles.hint}>作業時間を選ぶ（表示は税込・保存は税抜）</p>
+            <div className={styles.chips}>
+              {SHORT_WORK_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={
+                    Number(form.shortWorkOptionId) === opt.id
+                      ? styles.chipActive
+                      : styles.chip
+                  }
+                  onClick={() => updateField("shortWorkOptionId", opt.id)}
+                >
+                  {opt.label}
+                  <br />
+                  {formatYenInclTax(opt.priceExcl)}
+                </button>
+              ))}
+            </div>
+            <p className={styles.hint}>
+              工賃（税抜）: <strong>{formatYen(totals.laborCost)}</strong>
+              {" / "}
+              税込表示: <strong>{formatYenInclTax(totals.laborCost)}</strong>
+            </p>
+          </>
+        ) : (
+          <>
+            <p className={styles.hint}>
+              推奨単価（参考）: ¥{totals.recommended.price.toLocaleString("ja-JP")}
+              {totals.recommended.maxPrice
+                ? ` 〜 ¥${totals.recommended.maxPrice.toLocaleString("ja-JP")}`
+                : ""}{" "}
+              （{totals.recommended.label}）
+            </p>
+            <p className={styles.hint}>単価候補から選択</p>
+            <div className={styles.chips}>
+              {UNIT_PRICE_OPTIONS.map((price) => (
+                <button
+                  key={price}
+                  type="button"
+                  className={
+                    Number(form.unitPrice) === price
+                      ? styles.chipActive
+                      : styles.chip
+                  }
+                  onClick={() => updateField("unitPrice", price)}
+                >
+                  {price === totals.recommended.price ? "★ " : ""}
+                  ¥{price.toLocaleString("ja-JP")}
+                </button>
+              ))}
+            </div>
+            <MoneyField
+              id="unitPrice"
+              label="採用する1人1日単価（手動調整可）"
+              value={form.unitPrice}
+              onChange={(v) => updateField("unitPrice", v)}
+              placeholder="例: 50000"
+            />
+            <p className={styles.hint}>
+              推奨との差額:{" "}
+              {formatYen((money.fields.unitPrice.value ?? 0) - totals.recommended.price)}
+            </p>
+            <p className={styles.hint}>
+              工賃 = {totals.personDays} 人日 × {formatYen(money.fields.unitPrice.value ?? 0)} ={" "}
+              <strong>{formatYen(totals.laborCost)}</strong>
+            </p>
+          </>
+        )}
       </section>
 
       <section className={styles.section}>
-        <h2>4. 材料費</h2>
+        <h2>5. 材料費</h2>
         <p className={styles.explain}>
           使う材料を1つずつ書きます。材料が複数あるときは下の
           「＋ 材料をもう1つ追加」を押すと入力欄が増えます。
@@ -577,7 +673,7 @@ export default function EstimateForm({
       </section>
 
       <section className={styles.section}>
-        <h2>5. その他費用</h2>
+        <h2>6. その他費用</h2>
         <p className={styles.explain}>
           金額は <strong>数字だけ</strong> で入力してください（例: 20000）。
           「20.000」のように小数点を入れると計算が合わなくなるため、入力できません。
@@ -605,7 +701,7 @@ export default function EstimateForm({
       </section>
 
       <section className={styles.section}>
-        <h2>6. 合計とアラート</h2>
+        <h2>7. 合計とアラート</h2>
         {money.hasError ? (
           <p className={styles.blockingNotice}>
             金額欄に小数点や数字以外が入っています。その欄は 0 として計算しています。
@@ -655,19 +751,27 @@ export default function EstimateForm({
         <p className={styles.total}>
           合計（税込）: ¥{totals.totalWithTax.toLocaleString("ja-JP")}
         </p>
-        <p className={styles.hint}>
-          1人日あたり実質単価:{" "}
-          {totals.effectiveUnitPrice == null
-            ? "—"
-            : `¥${totals.effectiveUnitPrice.toLocaleString("ja-JP")}`}
-        </p>
+        {!isShortMode ? (
+          <p className={styles.hint}>
+            1人日あたり実質単価:{" "}
+            {totals.effectiveUnitPrice == null
+              ? "—"
+              : `¥${totals.effectiveUnitPrice.toLocaleString("ja-JP")}`}
+          </p>
+        ) : (
+          <p className={styles.hint}>
+            短時間料金の税込合計: {formatYenInclTax(totals.subtotal)}
+            （小計税抜 ¥{totals.subtotal.toLocaleString("ja-JP")} ＋ 税 ¥
+            {totals.taxAmount.toLocaleString("ja-JP")}）
+          </p>
+        )}
       </section>
 
       <section className={styles.section}>
-        <h2>7. 顧客向け情報（見積書に印字）</h2>
+        <h2>8. 顧客向け情報（見積書に印字）</h2>
         <p className={styles.explain}>
           ここに書いた内容は<strong>見積書に印字されます</strong>。
-          社内向けの判断理由は下の「8. 判断理由メモ」に書いてください。
+          社内向けの判断理由は下の「9. 判断理由メモ」に書いてください。
         </p>
         <div className={styles.grid}>
           <div className={styles.field}>
@@ -709,7 +813,7 @@ export default function EstimateForm({
       </section>
 
       <section className={styles.section}>
-        <h2>8. 判断理由メモ</h2>
+        <h2>9. 判断理由メモ</h2>
         {reasonMissing ? (
           <p className={styles.notice}>
             単価・人数日数の理由が未入力です。保存はできますが、できるだけ記入してください。
