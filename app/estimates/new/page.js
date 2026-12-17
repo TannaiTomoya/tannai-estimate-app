@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { DeliveryHistory } from "@/components/EstimateDelivery";
+import { deliveryHistory } from "@/lib/estimate-mail";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getOwnedInquiry, initialFromInquiry } from "@/lib/repair-inquiries";
@@ -17,6 +19,7 @@ export default async function NewEstimatePage({ searchParams }) {
   const company = getCompany();
   const { inquiry } = await searchParams;
   let item = null;
+  let history;
   if (inquiry !== undefined) {
     if (skip) notFound();
     const db = await createClient();
@@ -25,6 +28,7 @@ export default async function NewEstimatePage({ searchParams }) {
     item = await getOwnedInquiry(db, user.id, inquiry);
     if (!item) notFound();
     if (item.estimate) redirect(`/estimates/${item.estimate.id}`);
+    history = await deliveryHistory(db, user.id, item.request_key).catch(() => null);
   }
 
   return (
@@ -36,6 +40,7 @@ export default async function NewEstimatePage({ searchParams }) {
           <span />
         </div>
         <InquiryReference item={item} />
+        {item && <DeliveryHistory history={history} />}
       </div>
       <EstimateForm
         key={item?.request_key ?? "new"}

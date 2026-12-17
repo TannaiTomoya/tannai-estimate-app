@@ -1,4 +1,8 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { EstimateDelivery } from "@/components/EstimateDelivery";
+import GmailConnection from "@/components/GmailConnection";
+import { deliveryHistory, settings, readSession, MAIL_COOKIE } from "@/lib/estimate-mail";
 import { InquiryReference } from "@/components/RepairInbox";
 import { getInquiryForEstimate } from "@/lib/repair-inquiries";
 import { notFound, redirect } from "next/navigation";
@@ -50,6 +54,11 @@ export default async function EstimateDetailPage({ params }) {
 
   if (!estimate) notFound();
   const inquiry = await getInquiryForEstimate(supabase, user.id, estimate).catch(() => undefined);
+  const mail = inquiry ? settings() : null;
+  const configured = Boolean(mail && readSession(mail, user.id, (await cookies()).get(MAIL_COOKIE)?.value));
+  const history = inquiry
+    ? await deliveryHistory(supabase, user.id, inquiry.request_key).catch(() => null)
+    : null;
 
   const { data: materials } = await supabase
     .from("estimate_materials")
@@ -96,6 +105,17 @@ export default async function EstimateDetailPage({ params }) {
           className={styles.buttonDanger}
         />
       </div>
+
+      {inquiry && (
+        <>
+          <GmailConnection estimateId={id} connected={configured} sender={mail?.sender ?? ""} />
+          <EstimateDelivery
+            estimateId={id} estimateNo={estimate.estimate_no} title={estimate.title}
+            amount={estimate.total_with_tax} customerName={estimate.customer_name}
+            recipient={inquiry.email} sender={mail?.sender ?? ""} configured={configured} history={history}
+          />
+        </>
+      )}
 
       <section className={styles.section}>
         <h2>案件情報</h2>

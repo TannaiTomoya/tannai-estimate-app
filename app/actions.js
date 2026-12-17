@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { MAIL_COOKIE } from "@/lib/estimate-mail";
 import { revalidatePath } from "next/cache";
 import { ownsEstimate, saveForInquiry } from "@/lib/repair-inquiries";
 import { createClient } from "@/utils/supabase/server";
@@ -69,6 +71,7 @@ function safeNextPath(value) {
 }
 
 export async function logoutAction() {
+  (await cookies()).set(MAIL_COOKIE, "", { httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge: 0 });
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");

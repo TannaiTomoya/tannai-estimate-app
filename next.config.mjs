@@ -4,10 +4,11 @@ const nextConfig = {
   agentRules: false,
   // ビルド時のディスク使用量を抑え、前回の変換キャッシュに依存しない。
   experimental: { turbopackFileSystemCacheForBuild: false },
-  serverExternalPackages: ["@react-pdf/renderer"],
+  serverExternalPackages: ["@react-pdf/renderer", "nodemailer"],
   // PDF ルートは実行時に日本語フォントを読むため、Vercel の関数バンドルに含める
   outputFileTracingIncludes: {
     "/estimates/[id]/pdf": ["./assets/fonts/**"],
+    "/estimates/[id]/delivery": ["./assets/fonts/**"],
   },
 };
 
