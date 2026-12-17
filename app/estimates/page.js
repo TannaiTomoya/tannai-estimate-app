@@ -4,6 +4,8 @@ import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
 import { logoutAction } from "@/app/actions";
 import DeleteEstimateButton from "@/components/DeleteEstimateButton";
+import { RepairInbox } from "@/components/RepairInbox";
+import { loadOwnedInbox } from "@/lib/repair-inquiries";
 import { STATUS_LABELS } from "@/lib/constants";
 import { describeDbError } from "@/lib/db-error";
 import styles from "./estimates.module.css";
@@ -16,11 +18,12 @@ function formatYen(value) {
   return `¥${Number(value || 0).toLocaleString("ja-JP")}`;
 }
 
-export default async function EstimatesPage() {
+export default async function EstimatesPage({ searchParams }) {
   const skip = isAuthSkipEnabled();
   let estimates = [];
   let resultIds = new Set();
   let loadError = "";
+  let inbox;
 
   if (!skip) {
     const supabase = await createClient();
@@ -32,6 +35,7 @@ export default async function EstimatesPage() {
       redirect("/login");
     }
 
+    inbox = loadOwnedInbox(supabase, user.id, (await searchParams)?.inbox);
     const { data, error } = await supabase
       .from("estimates")
       .select(
@@ -82,9 +86,13 @@ export default async function EstimatesPage() {
         <Link className={styles.primaryLink} href="/estimates/new">
           新規見積もりを作成する
         </Link>
+        {!skip && <a className={styles.secondaryLink} href="#inquiries">修理相談へ</a>}
+        <a className={styles.secondaryLink} href="#archive">過去の見積もりへ</a>
       </div>
 
-      <section className={styles.tableWrap}>
+      {!skip && <RepairInbox {...await inbox} />}
+
+      <section className={styles.tableWrap} id="archive">
         <h2 className={styles.tableTitle}>Archive / 過去の見積もり一覧</h2>
         {loadError ? <p className={styles.banner}>{loadError}</p> : null}
         {estimates.length === 0 && !loadError ? (

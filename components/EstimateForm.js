@@ -46,7 +46,8 @@ function emptyMaterial() {
   return { name: "", unitPurchasePrice: "", quantity: "", unit: DEFAULT_MATERIAL_UNIT };
 }
 
-function mapInitial(initial, validDays, defaultStaff) {
+function mapInitial(initial, validDays, defaultStaff, fromInquiry) {
+  const defaultShortOption = fromInquiry ? null : 30;
   if (!initial) {
     const defaultCondition = {
       workload: "medium",
@@ -66,14 +67,14 @@ function mapInitial(initial, validDays, defaultStaff) {
       staffName: defaultStaff || "",
       laborLabel: LABOR_LABEL,
       pricingMode: PRICING_MODE_STANDARD,
-      shortWorkOptionId: 30,
+      shortWorkOptionId: defaultShortOption,
       workerCount: 1,
       plannedDays: 1,
       workload: "medium",
       includesConsumables: false,
       includesTechFee: false,
       workDescription: "",
-      unitPrice: getRecommendedUnitPrice(defaultCondition).price,
+      unitPrice: fromInquiry ? 0 : getRecommendedUnitPrice(defaultCondition).price,
       materials: [emptyMaterial()],
       markupRate: 1.2,
       consumablesCost: 0,
@@ -87,7 +88,7 @@ function mapInitial(initial, validDays, defaultStaff) {
   }
 
   return {
-    id: initial.id,
+    id: fromInquiry ? null : initial.id,
     title: initial.title || "",
     customerName: initial.customer_name || "",
     workLocation: initial.work_location || "",
@@ -100,14 +101,14 @@ function mapInitial(initial, validDays, defaultStaff) {
     staffName: initial.staff_name || defaultStaff || "",
     laborLabel: normalizeLaborLabel(initial.labor_label),
     pricingMode: normalizePricingMode(initial.pricing_mode),
-    shortWorkOptionId: Number(initial.short_work_option_id) || 30,
+    shortWorkOptionId: Number(initial.short_work_option_id) || defaultShortOption,
     workerCount: initial.worker_count ?? 1,
     plannedDays: initial.planned_days ?? 1,
     workload: initial.workload || "medium",
     includesConsumables: Boolean(initial.includes_consumables),
     includesTechFee: Boolean(initial.includes_tech_fee),
     workDescription: initial.work_description || "",
-    unitPrice: initial.unit_price ?? 50000,
+    unitPrice: initial.unit_price ?? (fromInquiry ? 0 : 50000),
     materials:
       initial.materials?.length > 0
         ? initial.materials.map((row) => ({
@@ -130,15 +131,19 @@ function mapInitial(initial, validDays, defaultStaff) {
 
 export default function EstimateForm({
   initialEstimate = null,
+  inquiryKey = null,
   authSkipped = false,
   validDays = 30,
   defaultStaff = "",
 }) {
   const [form, setForm] = useState(() =>
-    mapInitial(initialEstimate, validDays, defaultStaff),
+    mapInitial(initialEstimate, validDays, defaultStaff, Boolean(inquiryKey)),
   );
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  // 内容が変わると form は新しいオブジェクトになる。確認はその時点の入力だけに有効。
+  const [confirmedForm, setConfirmedForm] = useState(null);
+  const confirmed = confirmedForm === form;
 
   // 金額欄は整数のみ。小数点などが入っている欄は計算では 0 扱いにし、保存を止める。
   const money = useMemo(() => {
@@ -182,6 +187,25 @@ export default function EstimateForm({
     [form, money],
   );
 
+  let inquiryIssue = null;
+  if (inquiryKey && !money.hasError) {
+    if (isShortMode && !totals.shortWorkOptionId) {
+      inquiryIssue = { href: "#estimate-pricing", text: "作業時間を選んでください。" };
+    } else if (!isShortMode && !totals.personDays) {
+      inquiryIssue = { href: "#estimate-conditions", text: "作業人数と想定日数を入力してください。" };
+    } else if (!(totals.laborCost > 0)) {
+      inquiryIssue = { href: "#estimate-pricing", text: "単価を選ぶか、金額を入力してください。" };
+    } else {
+      // 保存時に材料名が空の行は除外される。確認した合計と保存額がずれるのを防ぐ。
+      const unnamed = form.materials.findIndex(
+        (row) => !row.name.trim() && row.quantity > 0 && validateMoneyInput(row.unitPurchasePrice).value > 0,
+      );
+      if (unnamed !== -1) {
+        inquiryIssue = { href: `#material-name-${unnamed}`, text: `材料 ${unnamed + 1} の材料名を入力してください。` };
+      }
+    }
+  }
+
   function updateField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
@@ -203,6 +227,7 @@ export default function EstimateForm({
       );
       return;
     }
+    if (inquiryKey && (inquiryIssue || !confirmed || pending)) return;
     setPending(true);
     setError("");
 
@@ -213,6 +238,7 @@ export default function EstimateForm({
 
     // 送るのは入力値のみ。金額・合計・推奨単価・アラートはサーバ側で再計算する。
     const result = await saveEstimateAction({
+      ...(inquiryKey ? { inquiryKey, confirmed } : {}),
       id: form.id,
       title: form.title,
       customerName: form.customerName,
@@ -260,7 +286,7 @@ export default function EstimateForm({
         </p>
       ) : null}
 
-      {error ? <p className={styles.error}>{error}</p> : null}
+      {!inquiryKey && error ? <p className={styles.error}>{error}</p> : null}
 
       <section className={styles.section}>
         <h2>1. 案件情報</h2>
@@ -325,6 +351,7 @@ export default function EstimateForm({
             className={
               !isShortMode ? styles.chipActive : styles.chip
             }
+            aria-pressed={!isShortMode}
             onClick={() => updateField("pricingMode", PRICING_MODE_STANDARD)}
           >
             通常見積
@@ -334,13 +361,14 @@ export default function EstimateForm({
             className={
               isShortMode ? styles.chipActive : styles.chip
             }
+            aria-pressed={isShortMode}
             onClick={() => {
               setForm((prev) => ({
                 ...prev,
                 pricingMode: PRICING_MODE_SHORT,
-                shortWorkOptionId: prev.shortWorkOptionId || 30,
+                shortWorkOptionId: prev.shortWorkOptionId || (inquiryKey ? null : 30),
                 workerCount: 1,
-                plannedDays: 0,
+                plannedDays: inquiryKey ? 1 : 0,
                 unitPrice: 0,
               }));
             }}
@@ -350,7 +378,7 @@ export default function EstimateForm({
         </div>
       </section>
 
-      <section className={styles.section}>
+      <section id="estimate-conditions" className={styles.section}>
         <h2>3. 作業条件</h2>
         <div className={styles.grid}>
           {!isShortMode ? (
@@ -446,8 +474,11 @@ export default function EstimateForm({
         )}
       </section>
 
-      <section className={styles.section}>
+      <section id="estimate-pricing" className={styles.section}>
         <h2>4. 単価と工賃</h2>
+        {inquiryIssue?.href === "#estimate-pricing" ? (
+          <p className={styles.notice}>{inquiryIssue.text}</p>
+        ) : null}
         <div className={styles.field}>
           <label htmlFor="laborLabel">見積書の品名（件名に合わせて選択）</label>
           <select
@@ -470,6 +501,7 @@ export default function EstimateForm({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={Number(form.shortWorkOptionId) === opt.id}
                   className={
                     Number(form.shortWorkOptionId) === opt.id
                       ? styles.chipActive
@@ -846,7 +878,7 @@ export default function EstimateForm({
       </section>
 
       <section className={styles.section}>
-        <h2>9. 保存</h2>
+        <h2>{inquiryKey ? "10. 見積書の確認と保存" : "10. 保存"}</h2>
         <div className={styles.field}>
           <label htmlFor="status">ステータス</label>
           <select
@@ -861,17 +893,44 @@ export default function EstimateForm({
             ))}
           </select>
         </div>
+        {inquiryKey ? (
+          <div className={styles.confirmation}>
+            <div className={styles.confirmationTotal} aria-live="polite">
+              <span>見積金額（税込）</span>
+              <strong>
+                {inquiryIssue || money.hasError ? "未確定" : formatYen(totals.totalWithTax)}
+              </strong>
+            </div>
+            {inquiryIssue ? (
+              <a href={inquiryIssue.href}>{inquiryIssue.text}</a>
+            ) : null}
+            <label>
+              <input
+                type="checkbox"
+                required
+                checked={confirmed}
+                disabled={pending || money.hasError || Boolean(inquiryIssue)}
+                onChange={(event) => setConfirmedForm(event.target.checked ? form : null)}
+              />
+              <span>相談内容と見積金額を確認し、この金額で見積書を作成します。</span>
+            </label>
+            <p>保存してもお客様には自動送信されません。</p>
+          </div>
+        ) : null}
+        {inquiryKey && error ? <p className={styles.error} role="alert">{error}</p> : null}
         <div className={styles.actions}>
           <button
             className={styles.button}
             type="submit"
-            disabled={pending || money.hasError}
+            disabled={pending || money.hasError || Boolean(inquiryKey && (!confirmed || inquiryIssue))}
           >
             {pending
               ? "保存中..."
               : money.hasError
                 ? "金額欄を直すと保存できます"
-                : "保存する"}
+                : inquiryKey
+                  ? "見積書を作成して保存"
+                  : "保存する"}
           </button>
         </div>
       </section>

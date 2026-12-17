@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { InquiryReference } from "@/components/RepairInbox";
+import { getInquiryForEstimate } from "@/lib/repair-inquiries";
 import { notFound, redirect } from "next/navigation";
 import EstimateForm from "@/components/EstimateForm";
 import { createClient } from "@/utils/supabase/server";
@@ -35,6 +37,7 @@ export default async function EditEstimatePage({ params }) {
     .maybeSingle();
 
   if (!estimate) notFound();
+  const inquiry = await getInquiryForEstimate(supabase, user.id, estimate).catch(() => undefined);
 
   const { data: materials } = await supabase
     .from("estimate_materials")
@@ -50,6 +53,9 @@ export default async function EditEstimatePage({ params }) {
           <h1>見積もり編集</h1>
           <span />
         </div>
+        {inquiry === undefined
+          ? <p className={styles.banner}>修理相談との関連を確認できませんでした。</p>
+          : <InquiryReference item={inquiry} />}
       </div>
       <EstimateForm
         initialEstimate={{ ...estimate, materials: materials || [] }}

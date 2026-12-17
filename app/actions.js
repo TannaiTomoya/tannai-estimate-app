@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { ownsEstimate, saveForInquiry } from "@/lib/repair-inquiries";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
 import { INTERNAL_ADMIN_EMAIL, getAdminPassword } from "@/lib/admin-auth";
@@ -98,6 +100,7 @@ export async function deleteEstimateAction(estimateId) {
     return { error: "削除できませんでした。" };
   }
 
+  revalidatePath("/estimates", "layout");
   redirect("/estimates");
 }
 
@@ -313,7 +316,17 @@ export async function saveEstimateAction(payload) {
     short_work_option_id: totals.shortWorkOptionId,
   };
 
+  if (Object.hasOwn(payload, "inquiryKey")) {
+    const result = await saveForInquiry(supabase, auth.user.id, payload, estimateRow, materials);
+    if (result.error) return { error: result.error };
+    revalidatePath("/estimates", "layout");
+    redirect(`/estimates/${result.id}`);
+  }
+
   // ---- 本体＋材料明細を 1 トランザクションで保存（supabase/migrations/0003） ----
+  if (payload.id && !(await ownsEstimate(supabase, auth.user.id, payload.id))) {
+    return { error: "見積もりが見つかりません。" };
+  }
   const { data: estimateId, error } = await supabase.rpc("save_estimate", {
     p_id: payload.id || null,
     p_estimate: estimateRow,
@@ -329,6 +342,7 @@ export async function saveEstimateAction(payload) {
     };
   }
 
+  revalidatePath("/estimates", "layout");
   redirect(`/estimates/${estimateId}`);
 }
 
@@ -339,7 +353,7 @@ export async function saveResultAction(formData) {
   const { supabase, user } = auth;
   const estimateId = String(formData.get("estimateId") || "");
 
-  if (!estimateId) {
+  if (!(await ownsEstimate(supabase, user.id, estimateId))) {
     return { error: "見積もりが見つかりません。" };
   }
 

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { InquiryReference } from "@/components/RepairInbox";
+import { getInquiryForEstimate } from "@/lib/repair-inquiries";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
@@ -47,6 +49,7 @@ export default async function EstimateDetailPage({ params }) {
     .maybeSingle();
 
   if (!estimate) notFound();
+  const inquiry = await getInquiryForEstimate(supabase, user.id, estimate).catch(() => undefined);
 
   const { data: materials } = await supabase
     .from("estimate_materials")
@@ -73,7 +76,9 @@ export default async function EstimateDetailPage({ params }) {
         <span />
       </div>
 
-      <p className={styles.hint}>保存しました。内容を確認してください。</p>
+      {inquiry === undefined
+        ? <p className={styles.banner}>修理相談との関連を確認できませんでした。</p>
+        : <InquiryReference item={inquiry} />}
 
       <div className={styles.actions}>
         <Link className={styles.buttonSecondary} href={`/estimates/${id}/edit`}>

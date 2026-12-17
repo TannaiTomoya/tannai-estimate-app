@@ -41,6 +41,7 @@ export default async function EstimatePrintPage({ params, searchParams }) {
     .eq("user_id", user.id)
     .maybeSingle();
 
+  if (error?.code === "22P02") notFound();
   if (error) {
     return (
       <main className={styles.wrap}>
