@@ -22,13 +22,18 @@ import {
   validateMoneyInput,
 } from "@/lib/money-input";
 import {
+  CUSTOMER_HONORIFIC_OPTIONS,
+  DEFAULT_CUSTOMER_HONORIFIC,
   DEFAULT_MATERIAL_UNIT,
   LABOR_LABEL,
   LABOR_LABEL_OPTIONS,
   MATERIAL_UNIT_OPTIONS,
   daysBetween,
   defaultValidUntil,
+  formatCustomerAddress,
+  normalizeCustomerHonorific,
   normalizeLaborLabel,
+  stripCustomerHonorific,
 } from "@/lib/company";
 import MoneyField from "./MoneyField";
 import styles from "./estimate-form.module.css";
@@ -59,6 +64,7 @@ function mapInitial(initial, validDays, defaultStaff, fromInquiry) {
       id: null,
       title: "",
       customerName: "",
+      customerHonorific: DEFAULT_CUSTOMER_HONORIFIC,
       workLocation: "",
       estimateDate: today,
       deliveryDate: "",
@@ -90,7 +96,8 @@ function mapInitial(initial, validDays, defaultStaff, fromInquiry) {
   return {
     id: fromInquiry ? null : initial.id,
     title: initial.title || "",
-    customerName: initial.customer_name || "",
+    customerName: stripCustomerHonorific(initial.customer_name),
+    customerHonorific: normalizeCustomerHonorific(initial.customer_honorific, initial.customer_name),
     workLocation: initial.work_location || "",
     estimateDate: initial.estimate_date || todayString(),
     deliveryDate: initial.delivery_date || "",
@@ -242,6 +249,7 @@ export default function EstimateForm({
       id: form.id,
       title: form.title,
       customerName: form.customerName,
+      customerHonorific: form.customerHonorific,
       workLocation: form.workLocation,
       estimateDate: form.estimateDate,
       deliveryDate: form.deliveryDate,
@@ -308,6 +316,23 @@ export default function EstimateForm({
               value={form.customerName}
               onChange={(e) => updateField("customerName", e.target.value)}
             />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="customerHonorific">宛名</label>
+            <select
+              id="customerHonorific"
+              value={form.customerHonorific}
+              onChange={(e) => updateField("customerHonorific", e.target.value)}
+            >
+              {CUSTOMER_HONORIFIC_OPTIONS.map((honorific) => (
+                <option key={honorific} value={honorific}>
+                  {honorific === "様" ? "様（個人）" : "御中（会社・団体）"}
+                </option>
+              ))}
+            </select>
+            <p className={styles.fieldHint}>
+              見積書には「{formatCustomerAddress(form.customerName || "顧客名", form.customerHonorific)}」と印字します。
+            </p>
           </div>
           <div className={`${styles.field} ${styles.fieldFull}`}>
             <label htmlFor="workLocation">作業場所（任意）</label>

@@ -15,7 +15,7 @@ import {
   WORKLOAD_LABELS,
 } from "@/lib/constants";
 import { calcResultDiff } from "@/lib/estimate-calc";
-import { normalizeLaborLabel } from "@/lib/company";
+import { formatCustomerAddress, normalizeLaborLabel } from "@/lib/company";
 import { formatYenInclTax } from "@/lib/money-input";
 import DeleteEstimateButton from "@/components/DeleteEstimateButton";
 import styles from "@/components/estimate-form.module.css";
@@ -112,6 +112,7 @@ export default async function EstimateDetailPage({ params }) {
           <EstimateDelivery
             estimateId={id} estimateNo={estimate.estimate_no} title={estimate.title}
             amount={estimate.total_with_tax} customerName={estimate.customer_name}
+            customerHonorific={estimate.customer_honorific}
             recipient={inquiry.email} sender={mail?.sender ?? ""} configured={configured} history={history}
           />
         </>
@@ -121,7 +122,7 @@ export default async function EstimateDetailPage({ params }) {
         <h2>案件情報</h2>
         <div className={styles.detailBlock}>
           <p>案件名: {estimate.title}</p>
-          <p>顧客名: {estimate.customer_name}</p>
+          <p>顧客名: {formatCustomerAddress(estimate.customer_name, estimate.customer_honorific)}</p>
           <p>作業場所: {estimate.work_location || "—"}</p>
           <p>見積番号: {estimate.estimate_no || "—（保存し直すと採番されます）"}</p>
           <p>見積もり日: {estimate.estimate_date}</p>

@@ -51,6 +51,7 @@ auth.users (1)
 | `user_id` | `uuid` | NO | 作成者。`auth.users.id` への外部キー |
 | `title` | `text` | NO | 案件名 |
 | `customer_name` | `text` | NO | 顧客名 |
+| `customer_honorific` | `text` | NO | 見積書の宛名敬称。`様`（個人）または `御中`（会社・団体）。既定 `御中` |
 | `work_location` | `text` | YES | 作業場所 |
 | `estimate_date` | `date` | NO | 見積もり日 |
 | `delivery_date` | `date` | YES | 顧客提示予定納期 |

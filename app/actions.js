@@ -23,8 +23,11 @@ import {
 import {
   DEFAULT_MATERIAL_UNIT,
   defaultValidUntil,
+  formatCustomerAddress,
   getCompany,
+  normalizeCustomerHonorific,
   normalizeLaborLabel,
+  stripCustomerHonorific,
 } from "@/lib/company";
 import { describeDbError } from "@/lib/db-error";
 import { deleteOwnedEstimate } from "@/lib/estimate-delete";
@@ -201,13 +204,15 @@ export async function saveEstimateAction(payload) {
   // ---- 入力値の正規化 ----
   const input = {
     title: String(payload.title || "").trim(),
-    customerName: String(payload.customerName || "").trim(),
+    customerName: stripCustomerHonorific(payload.customerName),
+    customerHonorific: normalizeCustomerHonorific(payload.customerHonorific),
     workLocation: String(payload.workLocation || "").trim() || null,
     estimateDate: String(payload.estimateDate || ""),
     deliveryDate: String(payload.deliveryDate || "") || null,
     validUntil: String(payload.validUntil || "") || null,
     customerNote: String(payload.customerNote || "").trim().slice(0, 2000) || null,
     staffName: String(payload.staffName || "").trim().slice(0, 50) || null,
+    laborLabel: payload.laborLabel,
     workerCount: toInt(payload.workerCount),
     plannedDays: toNum(payload.plannedDays),
     workload: WORKLOAD_VALUES.has(payload.workload) ? payload.workload : "medium",
@@ -281,7 +286,9 @@ export async function saveEstimateAction(payload) {
 
   const estimateRow = {
     title: input.title,
-    customer_name: input.customerName,
+    // 旧RPCは未知のキーを無視するため、宛名を渡し、0011以降はDB側で分離する。
+    customer_name: formatCustomerAddress(input.customerName, input.customerHonorific),
+    customer_honorific: input.customerHonorific,
     work_location: input.workLocation,
     estimate_date: input.estimateDate,
     delivery_date: input.deliveryDate,

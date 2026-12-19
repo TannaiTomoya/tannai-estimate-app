@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { formatCustomerAddress } from "@/lib/company";
 import form from "./estimate-form.module.css";
 import styles from "./estimate-delivery.module.css";
 
@@ -17,9 +18,9 @@ const statusLabel = {
 const unknownNotice =
   "送信結果が不明のため、再送を停止しています。Gmailの「送信済み」フォルダと、この相談の送信履歴を確認してください。";
 
-function initialBody(customerName) {
+function initialBody(customerName, customerHonorific) {
   const name = customerName?.trim().replace(/\s+/g, " ");
-  const greeting = name ? name + (/(様|御中)$/.test(name) ? "" : " 様") + "\n\n" : "";
+  const greeting = name ? `${formatCustomerAddress(name, customerHonorific)}\n\n` : "";
   return greeting + `このたびは修理のご相談をいただき、ありがとうございます。
 丹内建機サービスです。
 
@@ -107,11 +108,11 @@ async function deliveryRequest(estimateId, payload, signal) {
   return result;
 }
 
-function MailComposer({ estimateId, customerName, recipient, sender, amount, estimateNo, title, configured, history }) {
+function MailComposer({ estimateId, customerName, customerHonorific, recipient, sender, amount, estimateNo, title, configured, history }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState("【丹内建機サービス】お見積書をお送りします");
-  const [body, setBody] = useState(() => initialBody(customerName));
+  const [body, setBody] = useState(() => initialBody(customerName, customerHonorific));
   const [preview, setPreview] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);

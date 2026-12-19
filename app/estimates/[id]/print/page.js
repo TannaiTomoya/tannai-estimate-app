@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { detectInAppBrowser } from "@/lib/in-app-browser";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
-import { getCompany, normalizeLaborLabel } from "@/lib/company";
+import { formatCustomerAddress, getCompany, normalizeLaborLabel } from "@/lib/company";
 import { buildQuoteView, formatJaDate, formatYenPlain } from "@/lib/estimate-print";
 import { describeDbError } from "@/lib/db-error";
 import PrintToolbar from "./PrintToolbar";
@@ -94,7 +94,9 @@ export default async function EstimatePrintPage({ params, searchParams }) {
 
         <div className={styles.head}>
           <div className={styles.headLeft}>
-            <div className={styles.customer}>{estimate.customer_name} 御中</div>
+            <div className={styles.customer}>
+              {formatCustomerAddress(estimate.customer_name, estimate.customer_honorific)}
+            </div>
             <p className={styles.greeting}>下記のとおりお見積り申し上げます。</p>
           </div>
           <div className={styles.headRight}>

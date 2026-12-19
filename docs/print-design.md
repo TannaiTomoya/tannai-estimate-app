@@ -40,7 +40,7 @@ LINE など**アプリ内ブラウザは `window.print()` が動かない**た�
 | 見積日 | `estimate_date` | `2026年9月4日` 形式 |
 | 有効期限 | `valid_until` | 既定 = 見積日 + `COMPANY_VALID_DAYS`（30）。フォームで変更可。印字は `2026年10月11日（見積日より30日間）` と日数を併記 |
 | 担当者 | `staff_name`（無ければ `COMPANY_DEFAULT_STAFF`） | 発行者欄の下に `担当者 ____ ◯` 。◯は点線の押印枠（12mm、11mm 径のシャチハタが収まる）。印影は印字せず、印刷後にシャチハタを手押しする |
-| 宛名 | `customer_name` + 「御中」 | 固定 |
+| 宛名 | `customer_name` + `customer_honorific` | `様`（個人）または `御中`（会社・団体）。フォームで選択 |
 | 件名 | `title` | |
 | 作業内容 | `work_description` | 空なら非表示 |
 | 作業場所 | `work_location` | 空なら非表示 |
@@ -70,6 +70,10 @@ LINE など**アプリ内ブラウザは `window.print()` が動かない**た�
 ## DB 変更（`supabase/migrations/0006_labor_label.sql`）
 - `estimates.labor_label text not null default '作業代'`（候補: 作業代／修理費／塗装費／整備費／溶接費／加工費）
 - `save_estimate()` を再差し替え（`labor_label` 対応）
+
+## DB 変更（`supabase/migrations/0011_customer_honorific.sql`）
+- `estimates.customer_honorific text not null default '御中'`（候補: 様／御中）
+- `save_estimate()` を再差し替え（`customer_honorific` 対応）
 
 ## フォーム変更
 - 材料行に「単位」欄（候補: 個・枚・本・m・kg・式・セット、自由入力可）
