@@ -819,6 +819,8 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   'use strict';
   const $=id=>document.getElementById(id);
   const dims=['diameter','length','wingThickness','cutterThickness'];
+  // v1: fixed order shared with the contact form. Both pages calculate the total locally.
+  const headVersion='#head-v1=';
   const fields=[...dims,'quantity','price','markup','workers','days','labor','misc'];
   const standard=Object.fromEntries(dims.map(id=>[id,Number($(id).defaultValue)]));
   const isPublic=document.documentElement.hasAttribute('data-public');
@@ -880,6 +882,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       show('difference',(delta>0?'＋':delta<0?'−':'')+yen(Math.abs(delta)));
       for(const id of ['materialCost','laborCost','taxAmount','totalWithTax'])show(id,yen(quote[id]));
       $('totalWithTax').classList.toggle('long',quote.totalWithTax>=10000000);
+      $('mobileTotal').classList.toggle('long',quote.totalWithTax>=10000000);
       show('mobileTotal',yen(quote.totalWithTax));show('miscCost',yen(input.misc));
       show('unitHint',quantity+'台分の仕入額 '+yen(quote.materialPurchaseTotal)+'　×　掛け率 '+input.markup+'　＝　材料費 '+yen(quote.materialCost));
       show('ratesInfo','1台の工賃 '+yen(quote.unitLabor)+' × '+quantity+'台。諸経費を含む税抜合計は '+yen(quote.subtotal)+' です。');
@@ -901,6 +904,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     }
     for(const id of ['print','dxf','saveCad'])$(id).disabled=!current;
     $('openCad').hidden=!current||!isPublic;
+    $('inquire').disabled=!current||!$('linkError').hidden;
   }
   for(const id of fields)$(id).addEventListener('input',update);
   for(const id of dims.slice(0,2))$(id+'Range').addEventListener('input',e=>{$(id).value=e.target.value;update();});
@@ -910,6 +914,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   $('jump').onclick=()=>$('rates').scrollIntoView({block:'start',behavior:'smooth'});
   $('goTotals').onclick=()=>$('result').scrollIntoView({block:'center',behavior:'smooth'});
   $('reset').onclick=()=>{
+    problem('linkError');
     for(const id of fields)$(id).value=$(id).defaultValue;
     for(const id of ['grid','dim','axis'])if($(id).getAttribute('aria-pressed')==='false')$(id).click();
     update();globalThis.CadPreview.fit();
@@ -934,15 +939,37 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     try{save(globalThis.exportDXF(current.model.entities),'application/dxf','.dxf');}
     catch(error){message(error.message);}
   };
-  if(isPublic&&location.hash){
-    const m=/^#head=(\d{4}),(\d{4}),(\d{2}),(\d{2})$/.exec(location.hash);
-    if(m){
-      const values=m.slice(1).map(Number);
-      try{
-        globalThis.drawHeadEstimate(Object.fromEntries(dims.map((id,i)=>[id,values[i]])));
-        dims.forEach((id,i)=>$(id).value=values[i]);
-      }catch{message('指定寸法が範囲外のため標準寸法を表示します。');}
+  function restore(){
+    const hash=location.hash;
+    if(!hash.startsWith('#head'))return;
+    try{
+      if(hash.length>128)throw new Error();
+      // Legacy CAD links include only the four dimensions.
+      const keys=hash.startsWith('#head=')?dims:fields;
+      const prefix=keys===dims?'#head=':headVersion;
+      const values=hash.slice(prefix.length).split(',').map(Number);
+      if(values.length!==keys.length||prefix+values.join(',')!==hash)throw new Error();
+      const input=Object.fromEntries(keys.map((id,i)=>[id,values[i]]));
+      if(keys===dims)globalThis.drawHeadEstimate(input);
+      else globalThis.priceHeadEstimate(input);
+      for(const id of keys)$(id).value=input[id];
+      problem('linkError');
+    }catch{
+      problem('linkError','リンクの試算条件を読み込めませんでした。「初期値に戻す」を押してから条件を入力してください。');
     }
+  }
+  $('inquire').onclick=()=>{
+    update();
+    if($('inquire').disabled)return;
+    const hash=headVersion+fields.map(id=>current.input[id]).join(',');
+    // Preserve these settings when returning with the browser's Back button.
+    history.replaceState(history.state,'',hash);
+    location.assign('https://tannai-kenki-iwate.co.jp/contact'+hash);
+  };
+  if(isPublic){
+    restore();
+    window.addEventListener('hashchange',()=>{restore();update();});
+    window.addEventListener('pageshow',update);
   }
   update();
 })();

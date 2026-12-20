@@ -46,8 +46,13 @@ function Message({ text, full }) {
 }
 
 function Inquiry({ item, reference = false }) {
-  const { estimate, classification } = item;
-  const { kindLabel, time, gross, basisLabel } = classification;
+  const { estimate, classification, head } = item;
+  const { kindLabel, time, gross, basisLabel } = head ? {
+    kindLabel: "改良ヘッドの作例",
+    time: `${head.quantity}台`,
+    gross: head.gross,
+    basisLabel: "お客様の試算額です。正式な見積もりには反映されません。",
+  } : classification;
   const status = estimate && STATUS_LABELS[estimate.status];
 
   return (
@@ -69,12 +74,27 @@ function Inquiry({ item, reference = false }) {
           <span><bdi>{item.name}</bdi> 様</span>
         </h3>
         <ReplyAddress email={item.email} />
-        <Message text={item.message} full={reference} />
+        <Message text={head ? head.body : item.message} full={reference} />
+        {head && (
+          <div className={styles.comparison}>
+            <p>{head.size}</p>
+            <p>{head.plates}</p>
+            <div className={styles.drawings}>
+              <a className={styles.reply} href={head.cadUrl} target="_blank" rel="noopener noreferrer">
+                CAD図面を開く <span aria-hidden="true">↗</span>
+              </a>
+              <a className={styles.reply} href={head.estimateUrl} target="_blank" rel="noopener noreferrer">
+                試算条件と図面を確認 <span aria-hidden="true">↗</span>
+              </a>
+            </div>
+            <p className={styles.basis}>図面は相談用です。製作には使用できません。</p>
+          </div>
+        )}
       </div>
       <div className={styles.quote}>
         <p>{[kindLabel, time].filter(Boolean).join(" ・ ")}</p>
         <p className={styles.amount}>
-          {gross.endsWith("円") && <span>概算（税込）</span>}
+          {gross.endsWith("円") && <span>{head ? "参考概算（税込）" : "概算（税込）"}</span>}
           <strong>{gross}</strong>
         </p>
         {basisLabel !== gross && <p className={styles.basis}>{basisLabel}</p>}

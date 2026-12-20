@@ -132,6 +132,17 @@
   color: var(--muted);
 }
 
+.drawings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.drawings a {
+  gap: 0.25rem;
+  font-weight: 700;
+}
+
 .amount {
   align-items: baseline;
   gap: 0.25rem;

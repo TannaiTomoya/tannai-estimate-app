@@ -105,6 +105,11 @@ h3 small,.hint,.ends,.viewname{font-size:12px;font-weight:400;color:var(--sub)}
 .lines{border-top:1px solid #44626d;padding-top:12px;margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:7px 18px}
 .lines div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px;font-size:12px;color:#c0d5dc}
 .lines b{color:white;font:600 14px Arial}
+.result #inquire{width:100%;min-height:44px;margin-top:15px;gap:9px;color:#093e39;background:#a6f3dc;border-color:#a6f3dc;font-size:15px}
+.result #inquire:hover:enabled{background:#c6fbea}
+.result #inquire:focus-visible{outline-color:white}
+.transferNote,#linkError{font-size:12px;line-height:1.6;margin-top:8px;color:#d5e8ee}
+#linkError{color:#ffdb99}
 .rates{grid-area:rates;scroll-margin-top:12px}
 .rates .pair{padding-top:18px;row-gap:18px}
 .rates .problem,#ratesInfo{margin:4px 20px 16px;line-height:1.8}
@@ -161,7 +166,7 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
  .facts small{font-size:11px}.facts b{font-size:13px;margin-top:1px}
  .facts div:nth-child(3){border:0}
  .lines b{font-size:13px}
- .mobileSum{gap:7px}.mobileSum b{font-size:20px}
+ .mobileSum{gap:7px;flex-wrap:wrap}.mobileSum b{font-size:20px}.mobileSum b.long{font-size:16px}
 }
 @media(max-width:375px){
  .brand svg,.mast nav svg,.tools svg,.model:last-child{display:none}
@@ -312,6 +317,9 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
        <div><span>材料費</span><b id="materialCost">—</b></div><div><span>工賃</span><b id="laborCost">—</b></div>
        <div><span>諸経費</span><b id="miscCost">—</b></div><div><span>消費税（10%）</span><b id="taxAmount">—</b></div>
       </div>
+      <p id="linkError" role="alert" hidden></p>
+      <button type="button" id="inquire" aria-describedby="transferNote" disabled>この内容で問い合わせる<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <p class="transferNote" id="transferNote">寸法・台数、単価や工賃などの試算条件、概算額、CAD図面を公式フォームに引き継ぎます。内容を確認してから送信できます。</p>
     </section>
     <section class="card rates" id="rates">
       <div class="row grouphead"><h3><svg viewBox="0 0 24 24"><path d="M3 5h5m4 0h9M3 12h12m4 0h2M3 19h3m4 0h11"/><circle cx="10" cy="5" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>単価・工賃の設定</h3><span class="hint">仮単価・税抜</span></div>
@@ -343,8 +351,8 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
   </section>
 </main>
 <footer class="frame">有限会社丹内建機サービス　｜　入力内容は端末内で計算します。見積書の登録や自動送信は行いません。</footer>
-<div class="mobileSum"><span>概算・税込</span><b id="mobileTotal">—</b><button class="simple" id="goTotals">内訳を見る</button></div>
+<div class="mobileSum"><span>概算・税込</span><b id="mobileTotal">—</b><button class="simple" id="goTotals">内訳・問い合わせ</button></div>
 <div id="toast" role="status" hidden></div>
 <input type="hidden" id="title"><input hidden type="checkbox" id="checked" disabled>
-<script src="./head.js"></script>
+<script src="./head.js?v=inquiry-1"></script>
 </body></html>
