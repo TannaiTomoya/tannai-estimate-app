@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>はがき日和 ｜ 住所録と両面のはがき作成</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<div id="app">
+<header>
+<div class="brand"><a id="toEstimates" href="/estimates" title="見積もり一覧へ" aria-label="見積もり一覧に戻る">‹ 見積一覧</a><svg viewBox="0 0 48 48" width="44" height="44" fill="none" aria-hidden="true"><path d="M3 9H38L45 16V39H3Z" fill="#102c32" stroke="#3dffb5" stroke-width="2.3"/><path d="M4 12L24 28L43 13M4 38L18.5 24M44 38L29.5 24" stroke="#3dffb5" stroke-width="2.3"/><path d="M11 5H32M16 43H37" stroke="#4aa8ff" stroke-width="2"/></svg>
+<div><span class="corp">TANNAI KENKI SERVICE</span><div class="biTitle">はがき日和 <small id="stateLabel" role="status">読み込み中</small></div></div></div>
+<div class="switch" aria-label="編集する面"><button id="frontTab" class="active" data-ico="mail">宛名面</button><button id="backTab" data-ico="picture">裏面</button></div>
+<div class="actions"><button id="quote" data-ico="estimate">見積CSV</button><button id="csv" data-ico="table">CSV</button><button id="open" data-ico="folder">開く</button><button data-ico="save" id="save">保存</button><button id="help" aria-label="使い方" data-ico="help"></button></div>
+</header>
+<main>
+<section id="book" class="pane">
+<div class="tools">
+<div class="between"><h2>宛先を選ぶ <small id="count"></small></h2><button id="add" aria-label="宛先を新規作成" class="text" data-ico="plus">新規</button></div>
+<button id="partnerSync" aria-haspopup="dialog"><span data-ico="cycle">見積もり連携</span><small id="syncLabel">接続中</small></button>
+<label class="search"><span data-ico="search"></span><input type="search" id="search" placeholder="名前・住所・郵便番号" aria-label="宛先を検索" autocomplete="off"></label>
+<select id="group" aria-label="表示するグループ"></select>
+<div class="between"><button id="selectAll" class="text">表示中の確認済みを選択</button><button id="clearSel" class="text">全解除</button></div>
+</div>
+<div id="names" tabindex="0" aria-label="宛先の一覧"></div>
+<div class="bookFoot"><span class="dot"></span>要確認　<span class="dot ready"></span>確認済み<button id="only" class="text">選択中 0 件</button></div>
+</section>
+<section id="canvas">
+<div class="library"><label for="cardPick">はがき</label><select id="cardPick" aria-label="はがきを選ぶ"></select><button id="newCard" aria-label="はがきを新規作成" data-ico="plus">新規</button><button id="manage" aria-label="はがきの管理">•••</button></div>
+<div class="canvasBar between">
+<div class="switch sm" id="direction"><button id="vert">縦書き</button><button id="hori">横書き</button></div>
+<label id="guideWrap"><input id="guide" type="checkbox" checked> 印刷ガイド</label><span id="backHead" hidden>裏面の仕上がり</span>
+</div>
+<div id="stage"><div id="paper" role="img" aria-label="はがきのプレビュー"></div></div>
+<div class="caption">はがき　<span class="metric">100 × 148 mm</span> <span id="guideHint">　・　赤い枠は印刷されません</span></div>
+<div class="nav" id="nav"><button id="prev" data-ico="left" aria-label="前の宛先"></button><span id="position"></span><button id="next" data-ico="right" aria-label="次の宛先"></button></div>
+</section>
+<section id="editor" class="pane">
+<div id="faceTools">
+<div class="tabs"><button id="toTab" class="active">宛先</button><button id="fromTab">差出人</button><button id="alignTab">位置調整</button></div>
+<div id="toPane" class="form">
+<div class="between"><h2>宛先の確認</h2><span id="mark" class="badge"></span></div>
+<div id="sourceBox"><strong id="source"></strong><div id="memo"></div></div>
+<div id="personFields" class="grid"></div>
+<p id="warning" class="warning"></p>
+<button id="choose" class="fill primary"></button>
+<div class="between"><button class="text" id="undo">編集を元に戻す</button><button id="remove" class="text danger">この1件を外す</button></div>
+</div>
+<div id="fromPane" class="form" hidden><h2>差出人</h2><p>宛名面の左下に、全員共通で表示します。空欄の項目は印刷されません。</p><button id="companyFill" class="fill" data-ico="office">丹内建機サービスの情報を入力</button><div id="senderFields" class="grid"></div><label class="check"><input type="checkbox" id="includeSender" checked> 差出人を印刷する</label></div>
+<div id="alignPane" class="form" hidden><h2>印刷位置の調整</h2><p>宛名面の文字全体を移動します。郵便番号の枠に合わせて、普通紙で試し刷りしてください。</p><div class="grid"><label>左右（mm）<input type="number" id="dx" value="0" min="-5" max="5" step="0.5"></label><label>上下（mm）<input type="number" id="dy" value="0" min="-5" max="5" step="0.5"></label></div><small>正の数で右・下、負の数で左・上に移動します。</small><button id="zero">位置をリセット</button></div>
+</div>
+<div id="backTools" class="form" hidden>
+<div class="between"><h2>裏面をつくる</h2><button type="button" id="makeYear">年賀状を追加</button></div>
+<label>はがきの名前<input id="cardName" maxlength="44"></label>
+<details id="topDesign" open><summary>上部のデザイン</summary>
+<div class="topFields">
+<label>絵柄<select id="topArt"><option value="none">なし</option><option value="sheep">未年の羊と日の出</option><option value="stamp">干支の印と年号</option><option value="blossom">紅梅と金雲</option><option value="image">自分の画像・ロゴ</option></select></label>
+<label id="yearRow" hidden>年と干支<select id="topYear"></select></label>
+<div id="logoRow" class="row" hidden><button id="pickLogo" class="fill">上部の画像を選ぶ</button><button id="removeLogo">外す</button></div>
+<label>上部の文字<input id="topWords" maxlength="24" placeholder="例　謹賀新年"></label>
+<div class="grid" id="topSettings" hidden>
+<label>文字色<select id="topColor"><option value="red">朱色</option><option value="gold">金茶</option><option value="dark">墨色</option><option value="blue">藍色</option></select></label>
+<label>配置<select id="topAlign"><option value="middle">中央</option><option value="start">左寄せ</option><option value="end">右寄せ</option></select></label>
+<label class="wide">大きさ <output id="topScale"></output><input type="range" min="4" max="12" step=".5" id="topSize"></label>
+</div></div></details>
+<button id="old" class="text" data-ico="folder">宛名職人の裏面（.atd）を開く</button><label>デザイン<select id="theme"><option value="ayame">あやめ</option><option value="plum">紅梅</option><option value="plain">白紙</option><option value="photo">写真・原稿</option></select></label>
+<div class="row"><button id="photo" class="fill" data-ico="picture">写真を選ぶ</button><button id="clearPhoto">外す</button></div>
+<label id="fitWrap" hidden>写真の表示<select id="fit"><option value="contain">全体を表示</option><option value="cover">枠いっぱいに拡大</option></select></label>
+<small>JPEG・PNG・WebP に対応。「写真・原稿」で文字をすべて消すと、裏面全体に画像を置けます。</small>
+<label>見出し<input id="title" maxlength="26"></label><label>本文<textarea id="message" rows="5" maxlength="170"></textarea></label>
+<label>署名<textarea id="signature" rows="2" maxlength="50"></textarea></label>
+<label>本文の大きさ <output id="sizeVal"></output><input id="size" type="range" min="3" max="6" step="0.25"></label>
+<button class="text" id="clearText">見出し・本文・署名を消す</button>
+<p class="warning" id="backWarn"></p>
+<button class="fill" id="getPng" data-ico="download">裏面を PNG で保存</button>
+</div>
+</section>
+</main>
+<footer><button type="button" id="cloudState" aria-live="polite">読み込み中</button><span class="status" id="status" role="status">宛先を確認してから、印刷する相手を選んでください。</span><div class="row"><button id="selection">選択中 0 件</button><button id="print" class="primary" data-ico="print">印刷へ</button></div></footer>
+</div>
+<input type="file" id="logoFile" accept="image/jpeg,image/png,image/webp" hidden>
+<input type="file" id="estimateFile" accept=".csv,.tsv,.txt" hidden><input type="file" id="atdFile" accept=".atd" hidden><input type="file" id="projectFile" accept=".json" hidden><input type="file" id="csvFile" accept=".csv,.tsv,.txt" hidden><input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp" hidden>
+<dialog id="dlg"><div class="between"><h2 id="dialogTitle"></h2><button aria-label="閉じる" class="text" id="close" data-ico="x"></button></div><div id="dialogBody"></div></dialog>
+<div id="printArea"></div>
+<script id="data" nonce="__NONCE__" type="application/json">{"business":true,"book":[{"name":"","company":"","addr":"","group":"取引先","source":"手入力"}]}</script>
+<script nonce="__NONCE__">/*SCRIPTS*/</script></body></html>

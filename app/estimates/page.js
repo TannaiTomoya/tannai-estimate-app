@@ -86,6 +86,7 @@ export default async function EstimatesPage({ searchParams }) {
         <Link className={styles.primaryLink} href="/estimates/new">
           新規見積もりを作成する
         </Link>
+        {!skip && <a className={styles.secondaryLink} href="/hagaki">はがき日和</a>}
         {!skip && <a className={styles.secondaryLink} href="#inquiries">修理相談へ</a>}
         <a className={styles.secondaryLink} href="#archive">過去の見積もりへ</a>
       </div>

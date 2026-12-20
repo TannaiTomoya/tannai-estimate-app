@@ -1,0 +1,988 @@
+// Pure name matching. Neither estimate details nor addresses are copied here.
+(function(root){
+  'use strict';
+  const formal=s=>s.replace(/㈱|[（(]株[）)]/g,'株式会社').replace(/㈲|[（(]有[）)]/g,'有限会社');
+  const companyWords=/株式会社|有限会社|合同会社|協同組合|一般社団法人|サービス|商事|建設|工業|鉄工|重機|建材|産業|商会|機械|整備|工場|工務店|金属|組合|運輸|造園|林業|運送/;
+  const compact=s=>s.normalize('NFKC').replace(/\s+/gu,'').replaceAll('(株)','株式会社');
+  const key=rawLabel=>typeof rawLabel==='string'&&rawLabel.length<=512?
+    compact(rawLabel).replace(/(?:御中|様)$/u,''):'';
+  const safe=s=>typeof s==='string'&&s.length<=256&&
+    !/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufffd<>\ud800-\udfff]/u.test(s)&&
+    !/^[\s'"]*[=@+\-]|(?:https?|javascript|data):|\S+@\S+/iu.test(s.normalize('NFKC'));
+  const usable=s=>safe(s)&&/\p{L}/u.test(s)&&!(/^(?:null|undefined|\\n|\(null\)|なし|不明|未定|未入力|同上)$/i.test(s));
+  function parse(row){
+    if(!row||typeof row!=='object'||Array.isArray(row))return null;
+    const raw=row.customer_name,extra=row.customer_honorific??'';
+    if(!safe(raw)||!safe(extra))return null;
+    let label=raw.trim(),honor=extra.replace(/\s+/g,'');
+    if(honor&&honor!=='御中'&&honor!=='様')return null;
+    const tail=/(御\s*中|様)$/.exec(label);
+    if(tail){
+      const attached=tail[1].replace(/\s+/g,'');
+      if(honor&&honor!==attached)return null;
+      honor=attached;
+      label=label.slice(0,tail.index).trimEnd();
+      if(/(?:御\s*中|様)$/.test(label))return null;
+    }
+    if(!usable(label))return null;
+    const id=key(label);
+    if(!id||id.length>256||!safe(id))return null;
+    if(honor!=='様'&&companyWords.test(id)){label=formal(label);if(!honor&&/(株式会社|有限会社|合同会社)/.test(id))honor='御中';}
+    return {label,id,honor,org:honor==='御中'||companyWords.test(id)};
+  }
+  // Recover the split in the original string, including full-width spaces and ㈱.
+  // An ambiguous prefix is kept intact for manual review.
+  function personSplit(item,companies){
+    if(item.honor!=='様'||companies.has(item.id))return null;
+    let prefix='';
+    for(let i=1;i<item.id.length;i++){
+      const candidate=item.id.slice(0,i);
+      if(!companies.has(candidate))continue;
+      if(prefix)return null;
+      prefix=candidate;
+    }
+    if(!prefix)return null;
+    for(let i=1;i<item.label.length;i++){
+      if(compact(item.label.slice(0,i))!==prefix)continue;
+      const rest=item.label.slice(i);
+      if(!companyWords.test(prefix)&&!/^\s/u.test(rest))return null;
+      return {company:formal(item.label.slice(0,i).trim()),name:rest.trim()};
+    }
+    return null;
+  }
+  function plan({book=[],rows=[],ignored=[]}={}){
+    const add=[],companies=new Set(),people=new Set(),orgs=new Set(),blocked=new Set();
+    let skipped=0,invalid=0;
+    for(const s of Array.isArray(ignored)?ignored:[]){
+      const k=key(s);if(k)blocked.add(k);
+    }
+    function existing(entry){
+      if(!entry||typeof entry!=='object')return;
+      const company=key(entry.company),name=key(entry.name),id=company+name;
+      if(company&&(entry.honor!=='様'||name))companies.add(company);
+      // A person's full label is not an entry for either its company or its surname alone.
+      if(id)(name||entry.honor==='様'?people:orgs).add(id);
+      const original=key(entry.syncKey);
+      // The user can edit the honorific as well as the name. A synchronized
+      // record represents its original estimate label even after saving and reopening.
+      if(original)blocked.add(original);
+    }
+    for(const entry of Array.isArray(book)?book:[]){
+      existing(entry);existing(entry?.initial);
+    }
+    const parsed=[],titled=new Set();
+    for(const row of Array.isArray(rows)?rows:[]){
+      const item=parse(row);
+      if(!item){invalid++;continue;}
+      if(item.honor)titled.add(item.id);
+      parsed.push(item);
+    }
+    // An explicitly titled copy conveys more information than the exact same unlabelled
+    // name. Consider it first regardless of the order returned by the service.
+    for(const item of parsed)if(item.honor==='御中'||(item.org&&!item.honor&&!titled.has(item.id)))companies.add(item.id);
+    for(const item of parsed){
+      const {id,label,honor,org}=item;
+      if(!honor&&titled.has(id)){skipped++;continue;}
+      const split=personSplit(item,companies);
+      if(split&&(!usable(split.name)||!usable(split.company))){invalid++;continue;}
+      const company=split?split.company:org?label:'';
+      const name=split?split.name:org?'':label;
+      const sameRole=(name||honor==='様')?people:orgs;
+      // A missing suffix cannot distinguish two roles. Never add a second copy based on that alone.
+      if(blocked.has(id)||sameRole.has(id)||(!honor&&(people.has(id)||orgs.has(id)))){skipped++;continue;}
+      sameRole.add(id);
+      const note=split?'見積もりの宛名を会社名と氏名に分けました。対応と敬称を確認し、送付先を入力してください。':
+        '見積もりの宛名です。会社名・氏名・敬称を確認し、送付先を入力してください。';
+      add.push({name,company,dept:'',honor,joint:'',zip:'',addr:'',addr2:'',group:'取引先',source:'Supabase・見積もり',note,syncKey:id});
+    }
+    return {add,skipped,invalid};
+  }
+  root.PartnerNames=Object.freeze({key,plan});
+})(typeof window==='undefined'?globalThis:window);
+
+;
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const tag=(name,text,cls)=>{const e=document.createElement(name);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const button=(text,fn,cls)=>{const b=tag('button',text,cls);b.type='button';b.onclick=fn;return b};
+const on=(id,fn)=>$(id).onclick=fn;
+const put=(id,t)=>$(id).textContent=t;
+const icons={
+ cycle:'M3 11a9 9 0 0 1 15.5-5L21 9m0-6v6h-6 M21 13a9 9 0 0 1-15.5 5L3 15m0 6v-6h6',
+ estimate:'M5 3h10l4 4v14H5z M14 3v6h5 M8 12h8M8 16h5',
+ office:'M3 21V3h12v18 M15 10h6v11H2 M7 7h4M7 11h4M8 21v-5h2v5',
+ mail:'M3 5h18v14H3z M3 6l9 7 9-7',picture:'M3 3h18v18H3z M3 17l6-6 5 5 3-3 4 4 M17 8a1.5 1.5 0 1 0 0 .01',
+ save:'M4 3h12l5 5v13H3V3z M7 3v6h9V3 M7 21v-8h10v8',folder:'M2 6V4h7l3 3h10v13H2z M2 10h20',
+ table:'M3 4h18v16H3z M3 10h18M3 15h18 M10 4v16',help:'M21 12a9 9 0 1 0 0 .01 M9 9a3 3 0 1 1 4 3l-1 2 M12 17h.01',
+ plus:'M5 12h14M12 5v14',search:'M17 10a7 7 0 1 0 0 .01 M15 15l6 6',print:'M6 9V3h12v6 M6 17H2V9h20v8h-4 M6 14h12v7H6z M18 12h.1',
+ left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',x:'M5 5l14 14M19 5L5 19',download:'M12 3v13m-5-5 5 5 5-5M3 16v5h18v-5'};
+const cleanShell='<!doctype html>\n'+document.documentElement.outerHTML;
+document.querySelectorAll('[data-ico]').forEach(e=>e.insertAdjacentHTML('afterbegin','<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[e.dataset.ico]+'"/></svg>'));
+// A download request is not proof of a disk write. The snapshot remains local.
+let localCsv=null;
+function clearCSV(){
+ const job=localCsv;
+ if(!job)return;
+ localCsv=null;
+ if(job.url)URL.revokeObjectURL(job.url);
+ job.box.remove();job.box.replaceChildren();
+}
+function saveCSVPanel(after,bytes,filename,description,markSaved=null,auto=true){
+ clearCSV();
+ const blob=new Blob([bytes],{type:'text/csv;charset=utf-8'});
+ const box=tag('section',null,'csvCard'),title=tag('strong',filename),line=tag('div',null,'spread');
+ box.id='csvCard';box.setAttribute('aria-label','CSV の保存');
+ const job={box,url:''};localCsv=job;
+ const valid=()=>localCsv===job&&box.isConnected;
+ const state=tag('p','','csvFeedback');state.id='csvState';state.setAttribute('role','status');
+ const msg=text=>{if(valid())state.textContent=text};
+ const close=button('閉じる',clearCSV,'txt');line.append(title,close);
+ const actions=tag('div',null,'flex'),manual=tag('div');manual.hidden=true;
+ const retry=tag('a',auto?'CSV をもう一度ダウンロード':'CSV をダウンロード','csvLink');
+ retry.id='csvRetry';retry.download=filename;
+ const picker=button('保存先を選ぶ',writeFile);picker.id='csvChoose';
+ picker.hidden=typeof window.showSaveFilePicker!=='function';
+ const copy=button('Excel 用にコピー',pasteToExcel);copy.id='csvExcel';
+ const raw=button('CSV の文字を表示',()=>showText(false),'txt');raw.id='csvText';
+ const done=button('保存を確認しました',()=>{verified();clearCSV()});
+ done.hidden=!markSaved||!auto;done.id='csvDone';
+ let committed=false;
+ function verified(){
+  if(!valid()||committed)return;
+  if(markSaved)markSaved();
+  committed=true;done.hidden=true
+ }
+ const note=tag('small','この端末内で処理します。個人情報を含むデータは、管理できる場所に保存してください。');
+ actions.append(retry,picker,copy,raw);
+ box.append(line,tag('div',description),state,actions,manual,note,done);
+ after.after(box);
+ try{
+  job.url=URL.createObjectURL(blob);
+  retry.href=job.url;
+  retry.onclick=()=>{
+   msg('ブラウザーに保存を依頼しました。ダウンロード一覧（Windows は Ctrl＋J）でファイル名を確認してください。見つからない場合は、下の別の方法を使えます。');
+   done.hidden=!markSaved||committed;
+   retry.textContent='CSV をもう一度ダウンロード'
+  };
+  if(auto)retry.click();else msg('内容を確認して、下の保存方法を選んでください。')
+ }catch{
+  retry.hidden=true;msg('ダウンロードを開始できませんでした。下の別の方法で保存してください。')
+ }
+ if(!box.hidden&&box.getBoundingClientRect().bottom>innerHeight)box.scrollIntoView({block:'nearest'});
+ async function writeFile(){
+  picker.disabled=true;
+  let stream;
+  try{
+   const handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'CSV ファイル',accept:{'text/csv':['.csv']}}]});
+   if(!valid())return;
+   if(!/\.csv$/i.test(handle.name)){msg('ファイル名の最後に .csv を付けて保存してください。');return}
+   msg('保存しています。画面を閉じずにお待ちください。');
+   stream=await handle.createWritable();
+   if(!valid()){await stream.abort();return}
+   await stream.write(blob);
+   await stream.close();stream=null;
+   verified();msg('「'+handle.name+'」を保存しました。')
+  }catch(e){
+   if(stream){try{await stream.abort()}catch{}}
+   msg(e.name==='AbortError'?'保存をキャンセルしました。データは画面に残っています。':'ここから保存先を指定できません。ダウンロードか「Excel 用にコピー」をお試しください。')
+  }finally{picker.disabled=false}
+ }
+ // Source CSV already has formula escaping. With tab-separated paste data
+ // also strip embedded line breaks/tabs and re-check each individual cell.
+ function asTabs(){
+  const data=typeof bytes==='string'?new TextEncoder().encode(bytes):bytes;
+  const table=BookCSV.read(data,'utf-8','comma');
+  const safe=v=>{
+   let s=String(v).replace(/[\t\r\n\x00]+/g,' ');
+   if(/^[\s\u200b-\u200f\ufeff]*[=+@-]/u.test(s.normalize('NFKC')))s="'"+s;
+   return s.startsWith('"')?'"'+s.replaceAll('"','""')+'"':s
+  };
+  return table.rows.map(row=>row.map(safe).join('\t')).join('\r\n')
+ }
+ function display(text,excel){
+  if(!valid())return;
+  const field=tag('textarea');field.id='csvManual';field.readOnly=true;field.spellcheck=false;field.rows=5;
+  field.setAttribute('aria-label',excel?'Excel 貼り付け用データ':'保存用の CSV テキスト');
+  field.value=text;
+  const guide=tag('p',excel?'下の内容を Ctrl＋C でコピーし、Excel の新しいシートの A1 に貼り付けてください。':'下の内容を Ctrl＋C でコピーし、メモ帳に貼り付けます。「名前を付けて保存」で種類を「すべてのファイル」、文字コードを UTF-8、ファイル名を「'+filename+'」にします。');
+  const select=()=>{field.focus();field.select()};
+  manual.replaceChildren(guide,field,button('すべて選択',select),button('文字を隠す',()=>{manual.hidden=true;manual.replaceChildren()},'txt'));
+  manual.hidden=false;select();
+  msg('文字を選択しました。Mac のコピーは ⌘＋C です。')
+ }
+ function showText(excel){
+  if(!valid())return;
+  try{
+   const text=excel?asTabs():typeof bytes==='string'?bytes.replace(/^\uFEFF/,''):new TextDecoder('utf-8').decode(bytes);
+   display(text,excel)
+  }catch{
+   if(excel)showText(false);else msg('表示できる容量を超えました。対象を絞り込んで再度お試しください。')
+  }
+ }
+ async function pasteToExcel(){
+  let text;
+  try{
+   text=asTabs();
+   await navigator.clipboard.writeText(text);
+   msg('コピーしました。Excel の新しいシートの A1 に貼り付けてください。先頭の 0 を残すには、貼り付け前にセルの表示形式を「文字列」にします。');
+   manual.hidden=true;manual.replaceChildren()
+  }catch{if(text)display(text,true);else showText(false)}
+ }
+}
+
+const stateSeed=JSON.parse($('data').textContent);
+const initial=stateSeed.book;
+const fields={zip:'郵便番号',honor:'敬称',addr:'住所 1',addr2:'住所 2・建物名',company:'会社名・団体名',dept:'部署・役職',name:'氏名',joint:'連名',group:'グループ'};
+const keys=[...Object.keys(fields),'source','note'];
+const plain=r=>Object.fromEntries(keys.map(k=>[k,typeof r?.[k]==='string'?r[k]:'']));
+function entry(r){
+ const data=plain(r);data.group=data.group||'その他';
+ const syncKey=data.source==='Supabase・見積もり'?PartnerNames.key(r.syncKey)||PartnerNames.key(data.company+data.name):'';
+ return {...data,initial:{...data},syncKey,checked:false,ok:false}
+}
+const office={company:'有限会社丹内建機サービス',addr:'岩手県岩手郡岩手町大字土川',addr2:'第2地割17番地192',zip:'028-4423'};
+const defaults=()=>({vertical:true,dx:0,dy:0,guides:true,includeSender:true});
+const newBack=()=>({theme:'ayame',title:'ごあいさつ',message:'平素よりお世話になり\n心より御礼申し上げます\n\n今後ともどうぞよろしく\nお願い申し上げます',signature:'',photo:'',size:4,fit:'contain'});
+let book=initial.map(entry),sender=plain({}),opt=defaults(),back=newBack(),cur=book[0],view=[],face='front',tab='to',dirty=false,revision=0;
+let excluded=new Set(),recentPartners=new Set();
+const status=t=>put('status',t);
+function pending(v){
+ dirty=v; $('save').classList.toggle('dirty',v);$('save').title=v?'未保存の変更があります':'作業をファイルに保存';
+ put('stateLabel',v?'未保存の変更あり':'はがき作成')
+}
+function touch(t){pending(true);revision++;if(t)status(t);queueSave()}
+const selected=()=>book.filter(r=>r.checked&&r.ok);
+const norm=t=>String(t).normalize('NFKC').toLowerCase().replace(/\(株\)/g,'株式会社').replace(/\(有\)/g,'有限会社').replace(/[\s〒ー–－−-]/g,'');
+const zipDigits=s=>s.normalize('NFKC').replace(/[〒\s\-−ー]/g,'');
+const titleOf=r=>r.name.trim()||r.company.trim()||'宛名未入力';
+const named=r=>!!(r.name.trim()||r.company.trim());
+const valid=r=>named(r)&&!!r.addr.trim()&&(!r.zip.trim()||/^\d{7}$/.test(zipDigits(r.zip)));
+const toRender=r=>({...plain(r),zip:zipDigits(r.zip)});
+const front=(r,guides)=>drawFront(toRender(r),opt.includeSender?toRender(sender):plain({}),{...opt,guides});
+const show=(id,v)=>{$(id).hidden=!v};
+function active(id,yes){$(id).classList.toggle('active',yes);$(id).setAttribute('aria-pressed',String(yes))}
+const dlg=$('dlg'),body=$('dialogBody');
+function modal(title,...nodes){
+ clearCSV();put('dialogTitle',title);body.replaceChildren(...nodes);if(!dlg.open)dlg.showModal();dlg.scrollTop=0
+}
+function close(){if(dlg.open)dlg.close();clearCSV()}
+on('close',close);dlg.addEventListener('close',()=>{if(!dlg.open){clearCSV();body.replaceChildren()}});
+const ask=(title,text,go,label='続ける')=>modal(title,tag('p',text),button(label,()=>{close();go()},'primary'));
+const notice=(title,text)=>modal(title,tag('p',text),button('閉じる',close));
+function feedGroup(val=$('group').value){
+ const pick=$('group');pick.replaceChildren();$('groupNames').replaceChildren();
+ const groups=[['all','すべての宛先',book],['selected','選択中',selected()],['ok','確認済み',book.filter(r=>r.ok)],['pending','要確認',book.filter(r=>!r.ok)],['missing','宛名未入力',book.filter(r=>!named(r))],['unaddressed','住所未入力',book.filter(r=>!r.addr.trim())]];
+ const sizes=new Map();for(const r of book)sizes.set(r.group,(sizes.get(r.group)||0)+1);
+ if(recentPartners.size)groups.push(['recentPartners','同期で追加',book.filter(r=>recentPartners.has(r))]);
+ for(const [v,t,list] of groups)pick.add(new Option(t+'　'+list.length+' 件',v));
+ for(const [g,n] of sizes){pick.add(new Option((g||'未分類')+'　'+n+' 件','g:'+g));$('groupNames').append(new Option(g,g))}
+ pick.value=val||'all';if(pick.selectedIndex<0)pick.value='all'
+}
+function visible(){
+ const q=norm($('search').value),g=$('group').value;
+ return book.filter(r=>(g==='all'||g==='recentPartners'&&recentPartners.has(r)||g==='selected'&&r.checked||g==='ok'&&r.ok||g==='pending'&&!r.ok||g==='missing'&&!named(r)||g==='unaddressed'&&!r.addr.trim()||g==='g:'+r.group)&&(!q||norm([r.name,r.company,r.dept,r.joint,r.zip,r.addr,r.addr2].join(' ')).includes(q)))
+}
+function refreshNames(auto=false,scroll=false){
+ feedGroup();view=visible();
+ const names=$('names'),top=names.scrollTop;names.replaceChildren();
+ if(auto&&view.length&&!view.includes(cur)){cur=view[0];fillPerson()}
+ if(!view.length)names.append(tag('div','表示できる宛先がありません。条件を変更してください。','empty note'));
+ const pos=view.indexOf(cur);put('count',view.length+' 件');put('position',pos<0?'表示外':(pos+1)+' ／ '+view.length);
+ $('prev').disabled=pos<=0;$('next').disabled=pos<0||pos>=view.length-1;
+ const n=selected().length;
+ for(const r of view){
+  const wrap=tag('div',null,'entry'+(r===cur?' focus':'')),c=tag('input'),b=button('',()=>focusRecord(r));
+  c.type='checkbox';c.checked=r.checked;c.setAttribute('aria-label',titleOf(r)+' を選択');c.onchange=()=>{c.checked=r.checked;toggle(r)};
+  b.append(tag('span',titleOf(r)),tag('small',r.group+'　'+(r.name&&r.company?r.company:(r.addr||'住所未入力'))));
+  b.title=[r.company,r.name,r.addr].filter(Boolean).join('　');b.setAttribute('aria-current',String(r===cur));
+  const dot=tag('i',null,'dot'+(r.ok?' ready':''));dot.title=r.ok?'確認済み':'要確認';wrap.append(c,b,dot);names.append(wrap)
+ }
+ names.scrollTop=top;
+ if(scroll){const node=names.querySelector('.focus');if(node){const a=node.getBoundingClientRect(),b=names.getBoundingClientRect();if(a.top<b.top||a.bottom>b.bottom)names.scrollTop+=a.top-b.top-b.height/2+a.height/2}}
+ $('selectAll').disabled=!view.some(r=>r.ok&&!r.checked);$('clearSel').disabled=!n;
+ put('only','選択中 '+n+' 件');put('selection','選択中 '+n+' 件');
+ $('print').lastChild.textContent=face==='front'?(n?'宛名を印刷　'+n+' 件':'印刷へ'):'裏面を印刷';
+ updateConfirm()
+}
+function issues(r){
+ const a=[];
+ if(!named(r))a.push('氏名または会社名を入力してください。');
+ if(!r.addr.trim())a.push('住所を入力してください。');
+ else if(!/[0-9０-９一二三四五六七八九十]+(?:丁目|番地|号)|[0-9０-９]/.test(r.addr+r.addr2))a.push('番地などを確認してください。');
+ if(!r.zip.trim())a.push('郵便番号は空欄です。');
+ else if(!/^\d{7}$/.test(zipDigits(r.zip)))a.push('郵便番号は7桁で入力してください。');
+ if(!r.honor&&!/(様|御中|先生|殿|さま)$/.test(r.name||r.company))a.push('敬称は空欄です。');
+ if(/滝沢村|玉山村|西根町|玉山区/.test(r.addr))a.push('旧地名の可能性があります。');
+ return a.join(' ')
+}
+const orgKey=s=>s.normalize('NFKC').replace(/[\s　]/g,'').replace(/\(株\)/g,'株式会社').replace(/\(有\)/g,'有限会社');
+function addressMatches(){
+ if(!cur.company.trim()||cur.addr.trim()||cur.addr2.trim()||cur.zip.trim()||cur.source!=='Supabase・見積もり')return [];
+ const org=orgKey(cur.company),matches=new Map();
+ for(const r of book){
+  if(r===cur||!r.company.trim()||orgKey(r.company)!==org||!r.addr.trim()||r.group==='香典記録')continue;
+  const id=JSON.stringify([r.zip,r.addr,r.addr2].map(v=>v.normalize('NFKC').trim()));
+  const rank=x=>(x.ok?2:0)+(x.source==='Supabase・見積もり'?0:1);
+  if(!matches.has(id)||rank(r)>rank(matches.get(id)))matches.set(id,r)
+ }
+ return [...matches.values()]
+}
+function reviewAddress(){
+ const nodes=[tag('p','同じ社名の住所候補です。支店や送付先が一致するか原本と照合してください。印刷のチェックは入りません。','notice')];
+ for(const r of addressMatches()){
+  const item=tag('div',null,'csvCard');
+  item.append(tag('b',r.company),tag('div',[r.zip,r.addr,r.addr2].filter(Boolean).join('　')),tag('small',r.source+'　'+r.note),button('この住所を入力',()=>{
+   if(!addressMatches().includes(r))return;
+   close();Object.assign(cur,{zip:r.zip,addr:r.addr,addr2:r.addr2,checked:false,ok:false});
+   fillPerson();refreshNames();touch('住所候補を入力しました。番地・支店と送付の可否を確認してから選択してください。')
+  }));
+  nodes.push(item)
+ }
+ modal('同じ会社の住所候補',...nodes,button('入力せずに戻る',close))
+}
+const addrMatch=button('同じ会社の住所候補を確認',reviewAddress,'text');
+addrMatch.id='addrMatch';addrMatch.hidden=true;$('sourceBox').append(addrMatch);
+function updateConfirm(){
+ addrMatch.hidden=!addressMatches().length;
+ put('mark',cur.ok?'確認済み':'要確認');$('mark').classList.toggle('verified',cur.ok);
+ put('warning',issues(cur));put('choose',cur.checked?'印刷の選択を外す':cur.ok?'この宛先を選択':'確認して印刷対象に追加');
+ $('choose').disabled=!valid(cur);$('choose').classList.toggle('primary',!cur.checked);$('remove').disabled=book.length<=1
+}
+function focusRecord(r){
+ cur=r;fillPerson();switchFace('front');switchTab('to');refreshNames(false,true);
+ if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+}
+function tick(r,v){r.checked=v;refreshNames();status(v?'選択しました。チェックした宛先だけを印刷できます。':'印刷対象から外しました。')}
+function toggle(r){
+ if(r.checked){tick(r,false);return}
+ if(r.ok&&valid(r)){tick(r,true);return}
+ cur=r;fillPerson();switchFace('front');switchTab('to');refreshNames();
+ const block=tag('div',null,'notice');block.append(tag('b',[r.company,r.dept,r.name,r.honor,r.joint].filter(Boolean).join('　')||'宛名未入力'),tag('div',[r.zip,r.addr,r.addr2].filter(Boolean).join('　')),tag('small',r.source),tag('small',r.note));
+ const warn=tag('p',(r.group==='香典記録'?'香典の記録です。はがきを送ってよい相手かご確認ください。 ':'')+issues(r),'warning');
+ const edit=button('宛先を編集する',()=>{close();$('toPane').scrollIntoView({block:'nearest'});$(named(r)?'r_addr':'r_name').focus()});
+ const okay=button('内容を確認して選択',()=>{close();r.ok=true;touch();tick(r,true)},'primary');okay.id='acceptRecipient';okay.disabled=!valid(r);
+ const nodes=[block,warn];
+ if(named(r)&&issues(r).includes('敬称は空欄')){
+  const h=r.name.trim()?'様':'御中';
+  nodes.push(button('敬称に「'+h+'」を付ける',()=>{r.honor=h;touch();toggle(r)}))
+ }
+ modal('この宛先を印刷対象に加えますか',...nodes,okay,edit)
+}
+function render(){
+ const svg=face==='front'?front(cur,opt.guides):drawBack(back);
+ $('paper').innerHTML=svg;
+ const bad=face==='back'&&!!$('paper').querySelector('[data-overflow="true"]');
+ put('backWarn',bad?'文字が小さくなりすぎます。改行や文章を減らしてください。':'');
+ $('getPng').disabled=bad
+}
+function resize(){
+ const box=$('stage'),w=Math.max(1,Math.min(box.clientWidth-4,box.clientHeight/1.48,610));
+ $('paper').style.width=w+'px';$('paper').style.height=w*1.48+'px'
+}
+new ResizeObserver(resize).observe($('stage'));
+function switchFace(type){
+ face=type;const a=type==='front';
+ $('app').classList.toggle('back',!a);active('frontTab',a);active('backTab',!a);
+ for(const k of ['faceTools','direction','guideWrap','guideHint','nav'])show(k,a);
+ show('backTools',!a);show('backHead',!a);show('selection',a);$('editor').scrollTop=0;
+ $('print').lastChild.textContent=a?(selected().length?'宛名を印刷　'+selected().length+' 件':'印刷へ'):'裏面を印刷';
+ render()
+}
+function switchTab(t){tab=t;for(const k of ['to','from','align']){active(k+'Tab',t===k);show(k+'Pane',t===k)}$('editor').scrollTop=0}
+function makeForm(prefix,container){
+ for(const [k,label] of Object.entries(fields)){
+  if(prefix==='s'&&(k==='honor'||k==='group'))continue;
+  const l=tag('label',label,['addr','addr2','company'].includes(k)?'wide':''),inp=tag(k==='honor'?'select':'input');
+  inp.id=prefix+'_'+k;
+  if(k==='honor')for(const h of ['','様','御中','先生','殿','さま'])inp.add(new Option(h||'なし',h));
+  else{inp.maxLength=k==='zip'?15:k.startsWith('addr')?120:80;inp.autocomplete='off';inp.spellcheck=false}
+  inp.oninput=()=>{
+   const r=prefix==='r'?cur:sender;r[k]=inp.value;
+   if(prefix==='r'){
+    const before=r.checked;
+    r.checked=false;r.ok=false;
+    if(k==='group')put('source',(r.group||'未分類')+'　'+r.source);
+    refreshNames();touch(before?'変更した宛先のチェックを外しました。内容を再確認してください。':'宛名を更新しました。送付前にもう一度ご確認ください。')}
+   else touch('差出人の変更を全宛先に反映しました。');
+   render()
+  };
+  if(k==='group'){inp.setAttribute('list','groupNames');inp.maxLength=40}
+  l.append(inp);$(container).append(l)
+ }
+}
+function fillPerson(){
+ for(const k of Object.keys(fields)){
+  const input=$('r_'+k);
+  if(k==='honor'&&![...input.options].some(o=>o.value===cur.honor))input.add(new Option(cur.honor,cur.honor));
+  input.value=cur[k]
+ }
+ put('source',(cur.group||'未分類')+'　'+cur.source);put('memo',cur.note||'入力した内容を確認してください。');
+ updateConfirm();render()
+}
+function sync(){
+ loadHeader();
+ for(const k of Object.keys(fields))if($('s_'+k))$('s_'+k).value=sender[k];
+ $('guide').checked=opt.guides;$('includeSender').checked=opt.includeSender;
+ for(const k of ['dx','dy'])$(k).value=opt[k];
+ active('vert',opt.vertical);active('hori',!opt.vertical);
+ for(const k of ['theme','title','message','signature','size','fit'])$(k).value=back[k];
+ show('fitWrap',!!back.photo);$('clearPhoto').disabled=!back.photo;put('sizeVal',back.size+' mm');fillPerson()
+}
+const groupNames=tag('datalist');groupNames.id='groupNames';$('toPane').append(groupNames);
+makeForm('r','personFields');makeForm('s','senderFields');
+on('frontTab',()=>switchFace('front'));on('backTab',()=>switchFace('back'));
+for(const t of ['to','from','align'])on(t+'Tab',()=>switchTab(t));
+for(const [id,v] of [['vert',true],['hori',false]])on(id,()=>{opt.vertical=v;touch();sync()});
+$('guide').onchange=()=>{opt.guides=$('guide').checked;render()};
+$('includeSender').onchange=()=>{opt.includeSender=$('includeSender').checked;touch();render()};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+for(const k of ['dx','dy']){$(k).oninput=()=>{opt[k]=clamp(+$(k).value||0,-5,5);touch();render()};$(k).onchange=()=>{$(k).value=opt[k]}}
+on('zero',()=>{opt.dx=opt.dy=0;touch();sync()});
+$('search').oninput=$('group').onchange=()=>{refreshNames(true);$('names').scrollTop=0};
+on('only',()=>{$('search').value='';$('group').value=$('group').value==='selected'?'all':'selected';refreshNames(true)});
+on('prev',()=>focusRecord(view[view.indexOf(cur)-1]));on('next',()=>focusRecord(view[view.indexOf(cur)+1]));
+on('choose',()=>toggle(cur));on('clearSel',()=>{for(const r of book)r.checked=false;refreshNames();status('すべての選択を解除しました。')});
+on('selectAll',()=>{for(const r of view)if(r.ok)r.checked=true;refreshNames();status('表示中の確認済みの宛先を選びました。')});
+function startAt(r){$('search').value='';feedGroup('all');focusRecord(r)}
+on('add',()=>{if(book.length>=3000)return notice('住所録の上限','3,000 件まで登録できます。');const g=$('group').value;const r=entry({group:g.startsWith('g:')?g.slice(2):'新規',source:'手入力'});book.unshift(r);startAt(r);touch('新しい宛先を入力してください。');$('r_name').focus()});
+on('undo',()=>ask('この宛先を元に戻す','開いたときの内容に戻し、選択を外します。',()=>{Object.assign(cur,cur.initial,{ok:false,checked:false});startAt(cur);touch('元に戻しました。')},'元に戻す'));
+on('remove',()=>ask('この住所録から外す',titleOf(cur)+' を作業中の住所録から外します。オンライン版では変更が自動保存されます。'+(cur.syncKey?' この宛名は自動同期からも除外します。':''),removePartner,'外す'));
+// Each design has its own editable message and picture. Recipient checkboxes are shared.
+const cardsDefault=()=>[
+ {...newBack(),label:'季節のごあいさつ'},
+ {...newBack(),theme:'plain',label:'お礼状',title:'御礼',message:'このたびはお心遣いをいただき\n誠にありがとうございました\n\n心より御礼申し上げます'},
+ {...newBack(),theme:'plum',label:'新年のごあいさつ',title:'謹賀新年',message:'旧年中は大変お世話になりました\n皆様のご健康とご多幸を\n心よりお祈り申し上げます\n\n本年もよろしくお願いいたします'}
+];
+const officeCards=()=>[
+ {...newBack(),theme:'plain',label:'ご相談へのお礼',title:'御礼',message:'このたびはご相談をいただき\n誠にありがとうございました\n\nご不明な点がございましたら\nどうぞお気軽にご連絡ください',signature:office.company},
+ {...newBack(),theme:'ayame',label:'修理後のごあいさつ',title:'ごあいさつ',message:'先日はご利用いただき\n誠にありがとうございました\n\nその後の調子はいかがでしょうか\n気になる点がございましたら\nお気軽にご相談ください',signature:office.company}
+];
+const emptyCard=label=>({...newBack(),label,title:'',message:'',theme:'plain'});
+let cards=cardsDefault(),card=0,photoGeneration=0;
+function updatePicker(){
+ $('cardPick').replaceChildren();
+ cards.forEach((v,i)=>$('cardPick').add(new Option(v.label||'無題のはがき',String(i))));
+ $('cardPick').value=String(card)
+}
+function activateCard(i,edit=true){
+ photoGeneration++;card=i;back=cards[card];updatePicker();$('cardName').value=back.label;sync();
+ if(edit){switchFace('back');status('「'+(back.label||'無題')+'」を編集中です。宛先の選択はそのままです。')}
+}
+$('cardPick').onchange=()=>activateCard(+$('cardPick').value);
+$('cardName').oninput=()=>{back.label=$('cardName').value;updatePicker();touch()};
+function appendCard(c){
+ if(cards.length>=60)return notice('はがきの上限','1つの作業ファイルに保存できるはがきは60枚です。');
+ cards.push(c);activateCard(cards.length-1);touch();
+ if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+}
+function addCard(){
+ const field=tag('input');field.placeholder='例　引っ越しのお知らせ';field.maxLength=44;field.id='newLabel';
+ const start=tag('select');start.add(new Option('白紙から作る','blank'));start.add(new Option('今のはがきを複製','clone'));
+ cardsDefault().concat(officeCards()).forEach((v,i)=>start.add(new Option(v.label,String(i))));
+ const label=tag('label','はがきの名前');label.append(field);
+ modal('はがきを追加',label,start,button('作成する',()=>{
+  const val=field.value.trim()||'はがき '+(cards.length+1),t=start.value;
+  close();appendCard({...((t==='clone'?back:t==='blank'?emptyCard(val):cardsDefault().concat(officeCards())[+t])),label:val})
+ },'primary'));field.focus()
+}
+on('newCard',addCard);
+on('manage',()=>{
+ const del=button('このはがきを外す',()=>ask('はがきを外す','「'+back.label+'」を作業中の一覧から外します。',()=>{cards.splice(card,1);activateCard(Math.max(0,card-1));touch()},'外す'),'danger');
+ del.disabled=cards.length===1;
+ modal('はがきの管理',tag('b',back.label||'無題'),button('名前・文面を編集',()=>{close();switchFace('back');$('cardName').focus()}),button('このはがきを複製',()=>{close();appendCard({...back,label:back.label.slice(0,39)+' の控え'})}),del)
+});
+for(const k of ['theme','title','message','signature','fit','size']){
+ $(k).oninput=()=>{back[k]=k==='size'?+$(k).value:$(k).value;put('sizeVal',back.size+' mm');touch();render()}
+}
+on('clearText',()=>ask('文字を消す','現在のはがきから見出し、本文、署名を消します。',()=>{back.topWords=back.title=back.message=back.signature='';sync();touch()},'消す'));
+on('photo',()=>$('photoFile').click());on('clearPhoto',()=>{photoGeneration++;back.photo='';touch();sync()});
+async function photoData(file){
+ if(!file||file.size>32*1024*1024||!/^image\/(?:png|jpe?g|webp|bmp|gif)$/i.test(file.type))throw Error('形式とサイズを確認してください。');
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  const w=img.naturalWidth,h=img.naturalHeight;
+  if(!w||!h||w*h>65000000)throw Error('画像が大きすぎます。');
+  const c=tag('canvas'),s=Math.min(1,1800/Math.max(w,h));c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.85)
+ }finally{URL.revokeObjectURL(url)}
+}
+async function setImage(file){
+ const id=++photoGeneration;status('写真を読み込んでいます…');
+ try{const photo=await photoData(file);if(id!==photoGeneration)return;
+ back.photo=photo;back.theme='photo';sync();touch('写真を配置しました。元の写真はそのままです。')}
+ catch{notice('写真を開けませんでした','32 MB 以下の JPEG・PNG・WebP を選び直してください。')}
+}
+function fileInput(id,fn){$(id).onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)fn(f)}}
+fileInput('photoFile',setImage);
+const nextYear=new Date().getFullYear()+1;
+const zodiac=y=>'子丑寅卯辰巳午未申酉戌亥'[(y-4)%12];
+const topKeys=['topArt','topYear','topWords','topSize','topAlign','topColor'];
+function headerData(src={}){
+ return {
+  topArt:['none','sheep','stamp','blossom','image'].includes(src.topArt)?src.topArt:'none',
+  topYear:Number.isInteger(src.topYear)&&src.topYear>=1900&&src.topYear<=2200?src.topYear:nextYear,
+  topWords:typeof src.topWords==='string'?src.topWords.slice(0,24):'',
+  topSize:Math.min(12,Math.max(4,Number(src.topSize)||8)),
+  topAlign:['start','end','middle'].includes(src.topAlign)?src.topAlign:'middle',
+  topColor:['red','blue','dark','gold'].includes(src.topColor)?src.topColor:'red',
+  topImage:typeof src.topImage==='string'&&/^data:image\/jpeg;base64,\/9j\/[a-z0-9+/]+=*$/i.test(src.topImage)?src.topImage:''
+ }
+}
+function updateHeader(){
+ show('topSettings',!!back.topWords?.trim());
+ show('yearRow',back.topArt==='stamp');
+ show('logoRow',back.topArt==='image');
+ $('removeLogo').disabled=!back.topImage;
+ put('pickLogo',back.topImage?'画像を変更':'上部の画像を選ぶ');
+ put('topScale',(back.topSize||8)+' mm');
+}
+function loadHeader(){
+ const data=headerData(back);
+ if(![...$('topYear').options].some(v=>+v.value===data.topYear))$('topYear').add(new Option(data.topYear+'年　'+zodiac(data.topYear),String(data.topYear)));
+ for(const k of topKeys)$(k).value=data[k];
+ updateHeader()
+}
+for(let y=nextYear-2;y<nextYear+12;y++)$('topYear').add(new Option(y+'年　'+zodiac(y)+'年',String(y)));
+for(const k of topKeys)$(k).oninput=()=>{
+ back[k]=k==='topSize'||k==='topYear'?Number($(k).value):$(k).value;
+ if(k==='topArt'&&back.topArt!=='image')back.topImage='';
+ if(k==='topArt'&&back.topArt==='stamp'&&!back.topYear)back.topYear=+$('topYear').value;
+ updateHeader();touch();render()
+};
+on('pickLogo',()=>$('logoFile').click());
+on('removeLogo',()=>{back.topImage='';back.topArt='none';loadHeader();touch();render()});
+fileInput('logoFile',async f=>{
+ const item=back,gen=photoGeneration;
+ try{
+  const pic=await photoData(f);
+  if(item!==back||gen!==photoGeneration||back.topArt!=='image')return;
+  back.topImage=pic;loadHeader();touch('上部に画像を追加しました。');render()
+ }catch{notice('上部に画像を配置できません','32 MB 以下の画像をお選びください。')}
+});
+put('makeYear',nextYear+'年の年賀状を追加');
+on('makeYear',()=>{
+ appendCard({...newBack(),...headerData(),theme:'plum',label:nextYear+'年　'+zodiac(nextYear)+'年のご挨拶',
+  topWords:'謹賀新年',topSize:9,topArt:zodiac(nextYear)==='未'?'sheep':'stamp',title:'',
+  message:'旧年中は格別のご厚情を賜り\n心より御礼申し上げます\n本年もよろしくお願い申し上げます\n\n'+nextYear+'年　元旦',
+  signature:sender.company||sender.name||''});
+ $('topDesign').open=true;$('editor').scrollTop=0
+});
+
+function printList(doPrint){
+ const a=selected();
+ if(!a.length)return notice('宛先を選んでください','印刷する相手のチェック欄を押し、住所を確認して「内容を確認して選択」を押します。');
+ const ul=tag('div',null,'picked');
+ for(const r of a){
+  const line=tag('div'),cell=tag('span');
+  cell.append(tag('b',[r.company,r.dept,r.name,r.honor,r.joint].filter(Boolean).join('　')),tag('small',[r.zip,r.addr,r.addr2].join('　')));
+  line.append(cell,button('外す',()=>{tick(r,false);if(selected().length)printList(doPrint);else close()}));ul.append(line)
+ }
+ const warning=a.filter(r=>issues(r)).length,koden=a.filter(r=>r.group==='香典記録').length;
+ const info=tag('p',[(koden?'香典記録 '+koden+' 件を含みます。':''),warning?'番地・郵便番号・敬称などに確認点がある宛先 '+warning+' 件。':'','絞り込みで隠れている選択分も含みます。'].join(' '),'notice');
+ const nodes=[ul,info];
+ if(doPrint){
+  nodes.push(tag('p','用紙「はがき 100 × 148 mm」、余白なし、倍率100％、片面印刷、ヘッダー・フッターなし。まず普通紙で位置を確認してください。'));
+  if(opt.includeSender&&sender.zip&&!/^\d{7}$/.test(zipDigits(sender.zip)))nodes.push(tag('p','差出人の郵便番号を7桁に直すか、空欄にしてください。','warning'));
+  else{
+   if(a.length>1)nodes.push(button('先頭の1枚だけ試し刷り',()=>printFront(a.slice(0,1))));
+   nodes.push(button('宛名面を '+a.length+' 枚印刷',()=>printFront(a),'primary'))
+  }
+ }else nodes.push(button('一覧に戻る',close,'primary'));
+ modal((doPrint?'宛名面の印刷確認　':'選択した宛先　')+a.length+' 件',...nodes)
+}
+function printFront(a){
+ if(!a.length||a.some(r=>!r.ok||!r.checked||!valid(r)))return notice('宛先を再確認してください','未確認の宛先は印刷できません。');
+ doPrint(a.map(r=>front(r,false)))
+}
+function doPrint(items){
+ const area=$('printArea');area.replaceChildren();
+ for(const svg of items){const p=tag('div');p.innerHTML=svg;area.append(p)}
+ close();
+ requestAnimationFrame(()=>requestAnimationFrame(()=>window.print()))
+}
+window.addEventListener('afterprint',()=>$('printArea').replaceChildren());
+on('selection',()=>printList(false));
+on('print',()=>{
+ if(face==='front')return printList(true);
+ if($('getPng').disabled)return notice('本文を短くしてください','改行や文章を減らしてから印刷してください。');
+ if(!back.topWords&&(!back.topArt||back.topArt==='none'||back.topArt==='image'&&!back.topImage)&&!back.photo&&!back.title&&!back.message&&!back.signature&&['photo','plain'].includes(back.theme))return notice('白紙です','写真か文章を入れてください。');
+ modal('裏面を印刷',tag('b',back.label),tag('p','裏面を1ページ用意します。印刷画面の部数を必要な枚数にします。宛名面とは別に印刷してください。'),tag('p','選択中の宛先 '+selected().length+' 件。用紙は「はがき」、余白なし、倍率100％です。','notice'),button('裏面の印刷画面へ',()=>doPrint([drawBack(back)]),'primary'))
+});
+function download(blob,filename){
+ const url=URL.createObjectURL(blob),a=tag('a',filename,'csvLink');
+ a.href=url;a.download=filename;
+ return a
+}
+function offer(blob,filename,tip,snapshot=-1){
+ const a=download(blob,filename);
+ const ok=button('保存を確認しました',()=>{if(!onlineEdition&&snapshot===revision)pending(false);close()});
+ modal('ファイルの保存',tip,a,tag('small','ブラウザーのダウンロード一覧でご確認ください。保存が始まらない場合は上のファイル名を押してください。'),ok);
+ dlg.addEventListener('close',()=>setTimeout(()=>URL.revokeObjectURL(a.href),30000),{once:true});
+ a.click()
+}
+on('getPng',async()=>{
+ const u=URL.createObjectURL(new Blob([drawBack(back)],{type:'image/svg+xml;charset=utf-8'}));
+ try{
+  const image=new Image();image.src=u;await image.decode();
+  const c=tag('canvas');c.width=1181;c.height=1748;c.getContext('2d').drawImage(image,0,0,1181,1748);
+  const b=await new Promise(r=>c.toBlob(r,'image/png'));if(!b)throw Error();
+  offer(b,'はがき_裏面.png',tag('p','印刷用の画像を 1,181 × 1,748 ピクセルで出力しました。'))
+ }catch{notice('保存できませんでした','写真と文字の量を確認してください。')}finally{URL.revokeObjectURL(u)}
+});
+function currentData(){return {format:'HagakiBiyori-1',business:!!stateSeed.business,excluded:[...excluded],book:book.map(r=>({...plain(r),reviewed:r.ok,...(r.syncKey?{syncKey:r.syncKey}:{})})),sender:plain(sender),opt,cards,card}}
+const textField=(s,n)=>typeof s==='string'?s.slice(0,n):'';
+function checkRows(rows){
+ if(!Array.isArray(rows)||!rows.length||rows.length>3000||rows.some(r=>!r||typeof r!=='object'||!('addr' in r)||keys.some(k=>r[k]!=null&&(typeof r[k]!=='string'||r[k].length>(k==='note'?4000:k==='source'?500:256)))))throw Error('住所録の項目か件数を確認してください。');
+ return rows.map(entry)
+}
+function readState(data){
+ const fresh=checkRows(data.book);
+ if(data.format!=='HagakiBiyori-1'||!Array.isArray(data.cards)||!data.cards.length||data.cards.length>60)throw Error('はがき日和の作業ファイルを選んでください。');
+ fresh.forEach((r,i)=>{r.ok=data.book[i].reviewed===true&&valid(r)});
+ const list=data.cards.map(c=>{
+  if(!c||typeof c!=='object'||c.photo&&!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(c.photo))throw Error('画像の形式が違います。');
+  return {...headerData(c),theme:['ayame','plum','plain','photo'].includes(c.theme)?c.theme:'plain',title:textField(c.title,26),signature:textField(c.signature,50),label:textField(c.label,44),message:textField(c.message,170),fit:c.fit==='cover'?'cover':'contain',photo:c.photo||'',size:clamp(+c.size||4,3,6)}
+ });
+ const o=data.opt||{};
+ const removed=Array.isArray(data.excluded)?data.excluded.filter(k=>typeof k==='string'&&/^[0-9a-f]{64}$/.test(k)):[];
+ return {book:fresh,removed,cards:list,sender:plain(data.sender),opt:{dx:clamp(+o.dx||0,-5,5),dy:clamp(+o.dy||0,-5,5),vertical:o.vertical!==false,guides:true,includeSender:o.includeSender!==false},card:Number.isInteger(data.card)?clamp(data.card,0,list.length-1):0}
+}
+function restore(obj){
+ excluded=new Set(obj.removed);recentPartners.clear();
+ book=obj.book;cards=obj.cards;opt=obj.opt;sender=obj.sender;cur=book[0];$('search').value='';feedGroup('all');activateCard(obj.card,false);
+ switchTab('to');switchFace('front');refreshNames(false,true);pending(false);revision++
+}
+function snapshot(html){
+ const text=JSON.stringify(currentData()).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
+ if(new Blob([text]).size>64*1024*1024)return notice('作業データが大きすぎます','写真を減らして 64 MB 以内にしてください。');
+ let data=text;
+ if(html){
+  const start=cleanShell.indexOf('>',cleanShell.indexOf('<script id="data"'))+1;
+  const end=cleanShell.indexOf('</scr'+'ipt>',start);
+  if(!start||end<=start)return notice('アプリのコピーに失敗しました','「作業データを保存」を選んでください。');
+  data=cleanShell.slice(0,start)+text+cleanShell.slice(end)
+ }
+ const t=new Date(),stamp=[t.getFullYear(),t.getMonth()+1,t.getDate(),t.getHours(),t.getMinutes(),t.getSeconds()].map(n=>String(n).padStart(2,'0')).join('');
+ offer(new Blob([data],{type:html?'text/html;charset=utf-8':'application/json'}),'はがき日和_'+stamp+(html?'.html':'.json'),tag('p',html?'新しいファイルを開くと編集を続けられます。':'次回は「開く」からこの JSON を選んでください。'),revision)
+}
+on('save',()=>{
+ modal('作業を保存',tag('p','住所録 '+book.length+' 件、はがき '+cards.length+' 種類、差出人、写真、印刷位置を保存します。確認済みの印は残ります。次に開くときは誤印刷を防ぐため、印刷用のチェックをすべて外します。'),
+ tag('p','個人情報が含まれます。ファイルは暗号化されません。ご自身で管理できる場所に保存してください。','notice'),
+ button('アプリごと保存（HTML）',()=>snapshot(true),'primary'),
+ button('作業データを保存（JSON）',()=>snapshot(false)),tag('small','オンライン版は自動保存します。ここでは端末用の控えを作れます。'))
+});
+on('open',()=>$('projectFile').click());
+fileInput('projectFile',async f=>{
+ try{
+  if(f.size>64*1024*1024)throw Error();
+  const next=readState(JSON.parse(await f.text()));
+  ask('作業データを開く','住所録 '+next.book.length+' 件とはがき '+next.cards.length+' 種類に入れ替えます。現在の内容と選択は失われ、オンライン版では共有の保存内容も更新されます。',()=>{restore(next);touch('作業データを開きました。')},'開く')
+ }catch{notice('ファイルを開けません','「保存」で作った JSON ファイルを選びます。HTML ファイルはブラウザーで直接開いてください。')}
+});
+on('companyFill',()=>{
+ const apply=()=>{sender=plain(office);opt.includeSender=true;sync();touch('公式サイトの会社情報を差出人に反映しました。内容を確認してください。')};
+ if(Object.values(sender).some(s=>s.trim()))ask('差出人の入れ替え','現在の差出人を、会社名と公式サイトの所在地に入れ替えます。個人名や部署名も消えます。',apply,'入れ替える');
+ else apply()
+});
+function quotePanel(){
+ const b=button('見積CSVを選ぶ',()=>$('estimateFile').click(),'primary');b.id='pickEstimates';
+ modal('見積もりから宛名を追加',tag('p','顧客名と敬称を読み取り、使う宛先だけを選べます。見積金額や作業場所は住所録に保存しません。'),
+ tag('p','郵送先は取引先に確認して入力してください。相談への回答と季節のご案内では、送付の可否を別々にご確認ください。','notice'),b,
+ button('架空の見積もりで試す',()=>quoteList(EstimateImport.read(new TextEncoder().encode('customer_name,customer_honorific\n見本工業株式会社,御中\n見本　花子,様\n見本工業株式会社,御中')),true)),
+ tag('small','見出しは customer_name（顧客名）と customer_honorific（敬称・任意）。UTF-8 または Shift_JIS のCSVに対応。自動で取得するときは「見積もり連携」を開きます。'))
+}
+on('quote',quotePanel);
+fileInput('estimateFile',async f=>{
+ try{
+  if(f.size>8*1024*1024)throw Error('8 MB 以内に分割してください。');
+  const items=EstimateImport.read(new Uint8Array(await f.arrayBuffer()));
+  quoteList(items,false)
+ }catch(e){notice('見積CSVを読めませんでした',e.message||'顧客名の列を確認してください。')}
+});
+function quoteList(items,demo){
+ const nameKey=r=>String(r.company||r.name||'').normalize('NFKC').replace(/[\s　]/g,'').replace(/(様|御中)$/,'').toLowerCase();
+ const known=new Set(book.map(nameKey)),freq=new Map();
+ for(const item of items){const n=nameKey(item);freq.set(n,(freq.get(n)||0)+1)}
+ const picked=new Set(),list=tag('div',null,'reviewList'),search=tag('input'),summary=tag('p',null,'notice');
+ search.type='search';search.placeholder='顧客名で絞り込む';search.setAttribute('aria-label','見積もりの顧客名で検索');
+ const placeholder=book.length===1&&book[0].source==='手入力'&&['name','company','zip','addr','addr2','joint','dept','honor'].every(k=>!book[0][k]);
+ const add=button('住所録に追加',()=>{
+  const chosen=items.filter(i=>picked.has(i)).map(i=>entry({...i,addr:'',group:demo?'練習用':'見積もり',source:demo?'架空の見本':i.source,note:demo?'練習用です。郵送には使わないでください。':'顧客名と敬称のみ。送付の可否と郵送先を確認してください。'}));
+  if(!chosen.length)return;
+  close();book=placeholder?chosen:chosen.concat(book);startAt(chosen[0]);
+  touch(chosen.length+' 件を追加しました。郵便番号と郵送先を入力してください。')
+ },'primary');add.id='addEstimates';
+ function count(){
+  const n=picked.size,limit=book.length+n-Number(placeholder)>3000;
+  add.disabled=!n||limit;add.textContent=limit?'3,000 件を超えています':n+' 件を住所録に追加';
+  summary.textContent='選択中 '+n+' 件　／　候補 '+items.length+' 件。同名の宛先は自動でまとめません。'
+ }
+ function draw(){
+  list.replaceChildren();const q=norm(search.value);
+  for(const i of items){
+   const n=nameKey(i),caption=i.company||i.name;if(!norm(caption).includes(q))continue;
+   const row=tag('label'),c=tag('input'),block=tag('span'),hint=[];
+   if(known.has(n))hint.push('住所録に同名あり');
+   if(freq.get(n)>1)hint.push('CSV内に同名あり');
+   c.type='checkbox';c.checked=picked.has(i);c.onchange=()=>{if(c.checked)picked.add(i);else picked.delete(i);count()};
+   block.append(tag('b',caption+'　'+i.honor),tag('small',i.source));
+   if(hint.length)block.append(tag('small',hint.join('　'),'warning'));
+   row.append(c,block);list.append(row)
+  }
+  if(!list.childElementCount)list.append(tag('small','一致する顧客がいません。'));
+  count()
+ }
+ search.oninput=draw;draw();
+ modal(demo?'宛名を選ぶ　／　練習用':'宛名を選ぶ',search,list,summary,add,button('戻る',quotePanel))
+}
+
+on('csv',()=>{
+ const target=selected(),bar=tag('div',null,'flex'),exportCSV=arr=>{
+  try{saveCSVPanel(bar,PostCSV.encode(arr),'はがき住所録_'+arr.length+'件.csv',arr.length+' 件を UTF-8 で出力します。')}
+  catch{notice('出力できません','住所録を分けてやり直してください。')}
+ };
+ const portion=button('選択分 '+target.length+' 件を保存',()=>exportCSV(target.map(r=>({...r,group:'',source:'',note:''}))),'primary');portion.disabled=!target.length;
+ bar.append(portion,button('全 '+book.length+' 件を保存',()=>exportCSV(book)));
+ modal('住所録の CSV',tag('p','選択分は宛名と住所に使う項目だけを保存します。全件保存には未確認の宛先、グループ、出典、確認メモ、香典記録も含まれます。','notice'),bar,
+ button('CSV・タブ区切りの住所録を読み込む',()=>$('csvFile').click()),
+ button('見積CSVから宛名候補を選ぶ',quotePanel),
+ tag('small','見出しの例　氏名／郵便番号／住所／敬称。UTF-8・Shift_JIS などに対応。最大3,000件。Excel で郵便番号の先頭の 0 を残すには、文字列として開いてください。'))
+});
+fileInput('csvFile',async f=>{
+ try{
+  if(f.size>32*1024*1024)throw Error('32 MB を超えています。');
+  const add=checkRows(PostCSV.decode(new Uint8Array(await f.arrayBuffer())));
+  const importBook=(append)=>{
+   if(!append){recentPartners.clear();excluded.clear()}
+   close();book=append?book.concat(add):add;startAt(add[0]);touch(add.length+' 件を未確認の状態で読み込みました。')
+  };
+  const more=button('現在の住所録に追加',()=>importBook(true),'primary');more.disabled=book.length+add.length>3000;
+  modal('住所録を読み込む',tag('p',add.length+' 件を読み取れました。オンライン版では共有の住所録に自動保存されます。追加すると、同じ宛先も別の行として登録します。'),more,
+  button('現在の住所録と入れ替える',()=>ask('住所録の入れ替え','今開いている住所録と宛先の選択は失われます。事前に保存してください。',()=>importBook(false),'入れ替える')))
+ }catch(e){notice('住所録を読み込めません',e.message||'CSV の見出しと内容を確認してください。')}
+});
+on('old',()=>$('atdFile').click());
+fileInput('atdFile',async f=>{
+ const token=++photoGeneration;modal('以前の裏面を調べています',tag('p','画像と文章の候補を探しています。'));
+ const r=await oldHagaki(f);
+ if(token!==photoGeneration||!dlg.open)return;
+ const list=[tag('p',r.note,'notice')],img=tag('select'),txt=tag('select'),sample=tag('img'),excerpt=tag('textarea');
+ img.add(new Option('画像を使わない',''));txt.add(new Option('文章を使わない',''));
+ sample.style.cssText='max-height:170px;max-width:100%;margin:auto';sample.hidden=excerpt.hidden=true;excerpt.rows=4;excerpt.maxLength=170;
+ const urls=[];dlg.addEventListener('close',()=>urls.forEach(u=>URL.revokeObjectURL(u)),{once:true});
+ r.images.forEach((v,i)=>img.add(new Option(v.label,i)));r.messages.forEach((v,i)=>txt.add(new Option(v.label,i)));
+ const chosen=button('選んだ素材で新しいはがきを作る',async()=>{
+  chosen.disabled=true;
+  try{
+   const picture=img.value===''?'':await photoData(r.images[+img.value].blob);
+   if(!dlg.open||token!==photoGeneration)return;
+   close();appendCard({...emptyCard('以前の原稿から'),theme:picture?'photo':'plain',message:excerpt.value,photo:picture})
+  }catch{chosen.disabled=false;notice('画像を使えません','ほかの画像を選んでください。')}
+ },'primary');
+ function check(){chosen.disabled=img.value===''&&!excerpt.value.trim()}
+ img.onchange=()=>{sample.hidden=img.value==='';if(!sample.hidden){const url=URL.createObjectURL(r.images[+img.value].blob);urls.push(url);sample.src=url}check()};
+ txt.onchange=()=>{excerpt.hidden=txt.value==='';excerpt.value=excerpt.hidden?'':r.messages[+txt.value].text.slice(0,170);check()};excerpt.oninput=check;
+ if(r.images.length)list.push(img,sample);
+ if(r.messages.length)list.push(txt,excerpt,tag('small','文章は先頭の170文字までです。必要な箇所を編集してください。'));
+ if(r.images.length||r.messages.length)list.push(chosen);
+ check();modal('以前の裏面から素材を選ぶ',...list)
+});
+on('help',()=>modal('はがき日和の使い方',
+ tag('p','① リストの名前を押すと宛名面の見本が切り替わります。チェック欄で内容を確認して選択します。名前が決まらない場合は確認メモを参照し、入力してください。'),
+ tag('p','② 上のはがき一覧で文面を選ぶか「新規」から作ります。「裏面」で写真・文面を編集できます。宛先はどの文面でも同じ選択を使います。'),
+ tag('p','裏面の「上部のデザイン」で文字、羊の絵、干支の印、画像を追加できます。年賀状は追加ボタンで別のはがきとして作れます。'),
+ tag('p','③ 「宛名面」で選択した宛先と枚数を確認して試し刷りします。「裏面」は別に印刷し、印刷画面で部数を指定します。'),
+ tag('p','④ 編集が済んだら「保存」でアプリごと保存します。次回は保存した HTML を直接開いてください。確認済みの印はそのままです。印刷する宛先を改めて選びます。','notice'),
+ tag('p','「見積CSV」で顧客名と敬称を取り込めます。郵送先を別に確認し、送ってよい相手だけ選んでください。差出人には会社サイトの情報を利用できます。'),
+ tag('p','オンライン版は見積もりアプリのログインを共用し、表示中は30秒ごとに取引先を確認します。住所録、差出人、写真・文面は同じ管理者アカウントに自動保存されます。'),
+ tag('small','旧住所録 .ata は元のソフトから CSV に書き出して読み込みます。旧原稿 .atd は素材の抽出に対応し、元の配置は復元しません。')));
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+document.addEventListener('keydown',e=>{
+ if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.isComposing)return;
+ const k=e.key.toLowerCase();
+ if(k!=='s'&&k!=='p')return;
+ e.preventDefault();if(!dlg.open)$(k==='s'?'save':'print').click()
+});
+if(stateSeed.format)restore(readState(stateSeed));else{
+ if(!stateSeed.business)cards.push(...officeCards());
+ if(stateSeed.business){sender=plain(office);cards.splice(0,0,...officeCards());status('取引先を選び、郵便番号・郵送先を確認してください。')}
+ const fromEstimates=book.filter(r=>r.source==='Supabase・見積もり').length;
+ if(fromEstimates)status('見積もりから '+fromEstimates+' 件の宛名候補を取り込み済みです。郵送先を確認して入力してください。')
+ activateCard(0,false);refreshNames();switchFace('front')
+}
+resize();
+async function exclusionId(k){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));
+ return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+}
+async function removePartner(){
+ const item=cur,scope=excluded;
+ if(item.syncKey){
+  try{scope.add(await exclusionId(item.syncKey))}
+  catch{return notice('除外できません','この端末では除外設定を保存できません。Chrome または Edge の最新版で開いてください。')}
+ }
+ if(scope!==excluded||!book.includes(item)||book.length<2)return;
+ recentPartners.delete(item);book=book.filter(r=>r!==item);
+ startAt(book[0]);touch('1件を外しました。');syncPaint()
+}
+// This version is served only to the authenticated estimate account.
+// A downloaded HTML snapshot stays offline and never replays a cloud write.
+const onlineEdition=location.protocol==='https:'||location.protocol==='http:';
+let version=null,ready=false,saving=false,blocked=false,checking=false;
+let delayedSave,saveMessage='',checkMessage='',checkedAt='',lastAdded=0;
+const nowLabel=()=>new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+const apiError=code=>Object.assign(new Error('hagaki'),{code});
+const clockLabel=(label,warn=false)=>{
+ put('cloudState',label);
+ $('cloudState').toggleAttribute('data-warning',warn)
+};
+async function api(path,body){
+ const ctrl=new AbortController(),id=setTimeout(()=>ctrl.abort(),25000);
+ try{
+  const r=await fetch('/api/hagaki'+path,{
+   method:body?'PUT':'GET',credentials:'same-origin',mode:'same-origin',
+   cache:'no-store',redirect:'error',signal:ctrl.signal,
+   ...(body?{headers:{'Content-Type':'application/json'},body}:{})
+  });
+  if(!r.ok)throw apiError(r.status);
+  return await r.json()
+ }finally{clearTimeout(id)}
+}
+function showStorage(){
+ const message=saveMessage||'住所録、差出人、裏面の文章と写真は、同じ管理者アカウントで共有されます。チェックした印刷対象は保存されません。';
+ const controls=[tag('p',message,saveMessage?'notice':''),tag('small','保存できる作業データは全体で約4 MBです。容量を超えたら、先に端末に控えを保存してから写真を減らしてください。')];
+ if(!blocked)controls.push(button('今すぐ保存',()=>{close();saveWorkspace()},'primary'));
+ else controls.push(button('保存済みの内容を読み直す',()=>ask('最新の内容を開く','この画面の未保存分は失われます。先に控えを保存してください。',()=>{pending(false);location.reload()},'再読み込み')));
+ controls.push(button('端末に控えを保存',()=>$('save').click()));
+ modal('クラウド保存',...controls)
+}
+on('cloudState',showStorage);
+function queueSave(){
+ if(!onlineEdition||!ready||blocked)return;
+ clearTimeout(delayedSave);
+ clockLabel('保存待ち');delayedSave=setTimeout(saveWorkspace,1200)
+}
+async function saveWorkspace(){
+ if(!onlineEdition||!ready||saving||blocked)return;
+ clearTimeout(delayedSave);saving=true;
+ const at=revision;
+ clockLabel('保存中…');
+ try{
+  const payload=JSON.stringify({revision:version,data:currentData()});
+  if(new Blob([payload]).size>4000000)throw apiError(413);
+  const response=await api('',payload);
+  if(!response.revision)throw apiError(500);
+  version=response.revision;saveMessage='';
+  if(at===revision){pending(false);clockLabel('保存済み '+nowLabel())}
+ }catch(e){
+  blocked=e.code===409;
+  saveMessage=blocked?'別の画面で更新されました。上書きを停止しました。この画面の内容を端末に保存してから、最新の内容を読み直してください。':
+   e.code===413?'保存容量を超えました。写真やはがきの数を減らしてください。':
+   e.code===401?'ログインが必要です。未保存分を端末に保存してからログインし直してください。':
+   '保存できませんでした。通信状態を確認して再試行してください。';
+  clockLabel(blocked?'保存が競合':e.code===413?'容量超過':'保存に失敗',true);
+  status(saveMessage);
+  if(!dlg.open&&[409,413,401].includes(e.code))showStorage()
+ }finally{
+  saving=false;
+  if(at!==revision&&!blocked)queueSave()
+ }
+}
+function syncPaint(){
+ const text=checking?'確認中':checkMessage?'要確認':'自動同期中';
+ put('syncLabel',text);
+ $('partnerSync').dataset.state=checking?'busy':checkMessage?'warn':'active';
+ if(!$('partnerInfo'))return;
+ put('partnerInfo',checkMessage||(checking?'見積書を確認しています…':'最終確認 '+checkedAt+'　新規 '+lastAdded+' 件'));
+ $('syncNow').disabled=checking;
+ $('showPartners').hidden=!recentPartners.size;
+ put('showPartners','同期で追加した '+recentPartners.size+' 件を表示');
+ $('undoExclusions').hidden=!excluded.size;
+ $('undoExclusions').disabled=checking
+}
+function openPartners(){
+ const info=tag('p','','notice');info.id='partnerInfo';info.setAttribute('role','status');
+ const check=button('今すぐ同期',pull,'primary');check.id='syncNow';
+ const showNew=button('追加した宛先を表示',()=>{
+  const first=book.find(r=>recentPartners.has(r));if(!first)return;
+  close();$('search').value='';feedGroup('recentPartners');focusRecord(first)
+ });showNew.id='showPartners';
+ const include=button('除外した宛名を再取得',()=>ask('除外を解除','見積書にある宛名を再取得します。以前入力した住所は復元されません。',()=>{
+  excluded.clear();touch();openPartners();pull()
+ },'再取得する'),'text');include.id='undoExclusions';
+ modal('見積もり連携',info,tag('p','見積もりアプリの顧客名を表示中は30秒ごとに確認し、新しい宛名を「取引先」に追加します。郵送先は別途ご確認ください。'),
+ showNew,check,include,tag('small','見積もりアプリとログインを共用しています。ログアウトは見積一覧から行えます。'));
+ syncPaint()
+}
+on('partnerSync',openPartners);
+async function pull(){
+ if(!ready||checking||blocked||document.hidden)return;
+ checking=true;syncPaint();
+ try{
+  const {rows}=await api('/partners');
+  if(!Array.isArray(rows))throw apiError(500);
+  const scope=excluded,ignored=[];
+  if(scope.size){
+   const possible=PartnerNames.plan({book,rows}).add;
+   for(const r of possible)if(scope.has(await exclusionId(r.syncKey)))ignored.push(r.syncKey)
+  }
+  if(scope!==excluded||blocked)return;
+  const {add,invalid}=PartnerNames.plan({book,rows,ignored});
+  const placeholder=book.length===1&&book[0].source==='手入力'&&!named(book[0])&&!book[0].addr&&!book[0].zip&&!book[0].addr2&&!dirty&&!version;
+  const fresh=add.slice(0,3000-book.length+Number(placeholder)).map(entry);
+  if(fresh.length){
+   for(const r of fresh)recentPartners.add(r);
+   book=placeholder?fresh:fresh.concat(book);
+   if(placeholder){cur=book[0];fillPerson()}
+   refreshNames();
+   touch('見積もりから '+fresh.length+' 件を追加しました。郵送先を確認してください。')
+  }
+  lastAdded=fresh.length;checkedAt=nowLabel();
+  checkMessage=fresh.length<add.length?'住所録の上限は3,000件です。':invalid?'空欄などで判別できなかった宛名が '+invalid+' 件あります。':''
+ }catch(e){
+  checkMessage=e.code===401?'ログインが切れました。控えを保存してログインし直してください。':'見積もりを取得できません。自動で再試行します。'
+ }finally{checking=false;syncPaint()}
+}
+async function initializeCloud(){
+ if(!onlineEdition){
+  $('cloudState').hidden=true;$('toEstimates').hidden=true;$('partnerSync').hidden=true;
+  status('この控えはオフラインです。「保存」で編集内容を端末に残せます。');return
+ }
+ $('app').inert=true;clockLabel('読み込み中');
+ try{
+  const saved=await api('');
+  if(saved.data===null&&saved.revision===null){
+   clockLabel('自動保存オン')
+  }else{
+   if(!saved.data||typeof saved.revision!=='string')throw apiError(500);
+   restore(readState(saved.data));version=saved.revision;
+   clockLabel('保存済み')
+  }
+  ready=true;$('app').inert=false;
+  status('住所録と裏面はこの管理者アカウントに自動保存されます。');
+  await pull()
+ }catch(e){
+  ready=false;
+  modal('はがき日和を開けませんでした',tag('p',e.code===401?'もう一度ログインしてください。':'住所録の読み込みに失敗しました。データ保護のため保存は停止しています。'),
+   button('再読み込み',()=>location.reload(),'primary'),button('見積もり一覧へ',()=>$('toEstimates').click()));
+  dlg.addEventListener('close',()=>location.reload(),{once:true})
+ }
+}
+function resumed(){
+ if(!onlineEdition||!ready||document.hidden)return;
+ pull();
+ if(dirty&&saveMessage&&!blocked)saveWorkspace()
+}
+if(onlineEdition){
+ setInterval(resumed,30000);
+ window.addEventListener('online',resumed);
+ window.addEventListener('focus',resumed);
+ document.addEventListener('visibilitychange',resumed);
+ window.addEventListener('pageshow',e=>{if(e.persisted&&!dirty)location.reload()})
+}
+initializeCloud();
+
+})();

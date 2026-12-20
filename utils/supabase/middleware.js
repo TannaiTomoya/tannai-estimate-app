@@ -48,6 +48,12 @@ export async function updateSession(request) {
     pathname.includes(".");
 
   if (!user && !isPublicPage && !isPublicAsset) {
+    if (pathname === "/api/hagaki" || pathname.startsWith("/api/hagaki/")) {
+      return NextResponse.json({ error: "unauthorized" }, {
+        status: 401,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     const url = request.nextUrl.clone();
     const back = new URLSearchParams(request.nextUrl.search);
     back.delete("openExternalBrowser");
