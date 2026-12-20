@@ -489,6 +489,54 @@ a{color:#7ec8ff}
  #backTools .between h2{font-size:15px}
 }
 
+/* Keep the front on the postal grid. Inset only the art on the reverse. */
+@media print{
+ #printArea>.insetBack>svg{position:absolute;left:5mm;top:7.4mm;width:90mm;height:133.2mm;overflow:hidden}
+}
+@media screen{
+ #duplex{background:#0b3030;border-color:#3dffb58f;color:var(--mint);padding:10px 15px}
+ #localReturn{color:#a8d5ff;white-space:nowrap;border-color:#4aa8ff80;font-size:12px}
+ .saveCardBox,.backupBox,.driverSteps,.printActions{display:grid;gap:10px;min-width:0}
+ .saveCardBox,.driverSteps{background:#081f27;border:1px solid #225255;border-radius:6px;padding:14px}
+ .saveCardBox strong,.driverSteps strong{color:var(--mint)}
+ .backupBox{gap:8px}
+ #dialogBody .fileCheck{display:flex;gap:9px;align-items:center;cursor:pointer;padding:3px 0;font-family:var(--body)}
+ .pairSummary,.sheets{display:flex;align-items:center;gap:14px;min-width:0}
+ .pairSummary>div:last-child{min-width:0;display:grid;gap:4px}
+ .pairSummary span{font-size:12px;color:#c7e0ec}
+ .sheets{gap:5px;flex:none}
+ .sheets>div{width:56px;aspect-ratio:100/148;background:white;overflow:hidden;display:grid;place-items:center}
+ .sheets svg{display:block;width:100%;height:auto;color-scheme:light}
+ .sheets .insetBack svg{width:90%}
+ .driverSteps{gap:6px;font-size:13px}
+ .printModes button{flex:1}
+ .printDetails{font-size:13px;color:#b6d6e5}
+ .printDetails summary{color:#8ccfff;cursor:pointer;line-height:1.65}
+ .printDetails.attention summary{color:var(--amber)}
+ #dialogBody .printDetails p,.printDetails small{padding-top:6px}
+ .printActions{display:flex;flex-wrap:wrap;gap:8px}
+ .printActions button{flex:1 0 175px;max-width:100%}
+ .printActions small{width:100%}
+ #dialogBody .grid{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+ #dialogBody .grid label{min-width:0}
+ #dialogBody .grid select{margin-top:4px}
+ @media(max-width:1000px){
+  footer .row{gap:6px}
+  footer #print,footer #selection,footer #duplex{padding:9px 10px;min-width:0;font-size:13px}
+ }
+ @media(max-width:520px){
+  footer>.row{width:100%;display:flex;gap:5px}
+  footer #print,footer #selection,footer #duplex{font-size:12px;flex:auto;letter-spacing:0;padding:10px 4px}
+  footer #print .ico{display:none}
+  dialog{padding:15px}
+  .sheets>div{width:43px}
+  .switch.printModes button{min-width:0;padding-inline:5px}
+  .saveCardBox,.driverSteps{padding:10px}
+  #dialogBody .grid select{padding-inline:4px}
+ }
+ @media(max-width:360px){footer #print,footer #selection,footer #duplex{font-size:11px}}
+}
+
 @media screen{
  #partnerSync{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:13px;background:#092531;border-color:#24505c;color:#d7f5fa;padding:7px 10px;line-height:1.55}
  #partnerSync:hover{border-color:#3dffb58a;background:#0c3039}

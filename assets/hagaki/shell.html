@@ -12,7 +12,7 @@
 <div class="brand"><a id="toEstimates" href="/estimates" title="見積もり一覧へ" aria-label="見積もり一覧に戻る">‹ 見積一覧</a><svg viewBox="0 0 48 48" width="44" height="44" fill="none" aria-hidden="true"><path d="M3 9H38L45 16V39H3Z" fill="#102c32" stroke="#3dffb5" stroke-width="2.3"/><path d="M4 12L24 28L43 13M4 38L18.5 24M44 38L29.5 24" stroke="#3dffb5" stroke-width="2.3"/><path d="M11 5H32M16 43H37" stroke="#4aa8ff" stroke-width="2"/></svg>
 <div><span class="corp">TANNAI KENKI SERVICE</span><div class="biTitle">はがき日和 <small id="stateLabel" role="status">読み込み中</small></div></div></div>
 <div class="switch" aria-label="編集する面"><button id="frontTab" class="active" data-ico="mail">宛名面</button><button id="backTab" data-ico="picture">裏面</button></div>
-<div class="actions"><button id="quote" data-ico="estimate">見積CSV</button><button id="csv" data-ico="table">CSV</button><button id="open" data-ico="folder">開く</button><button data-ico="save" id="save">保存</button><button id="help" aria-label="使い方" data-ico="help"></button></div>
+<div class="actions"><button id="quote" data-ico="estimate">見積CSV</button><button id="csv" data-ico="table">CSV</button><button id="open" title="はがきファイル（.hagaki）・作業データ（JSON）を開く" data-ico="folder">開く</button><button data-ico="save" id="save">保存</button><button id="help" aria-label="使い方" data-ico="help"></button></div>
 </header>
 <main>
 <section id="book" class="pane">
@@ -48,7 +48,7 @@
 <div class="between"><button class="text" id="undo">編集を元に戻す</button><button id="remove" class="text danger">この1件を外す</button></div>
 </div>
 <div id="fromPane" class="form" hidden><h2>差出人</h2><p>宛名面の左下に、全員共通で表示します。空欄の項目は印刷されません。</p><button id="companyFill" class="fill" data-ico="office">丹内建機サービスの情報を入力</button><div id="senderFields" class="grid"></div><label class="check"><input type="checkbox" id="includeSender" checked> 差出人を印刷する</label></div>
-<div id="alignPane" class="form" hidden><h2>印刷位置の調整</h2><p>宛名面の文字全体を移動します。郵便番号の枠に合わせて、普通紙で試し刷りしてください。</p><div class="grid"><label>左右（mm）<input type="number" id="dx" value="0" min="-5" max="5" step="0.5"></label><label>上下（mm）<input type="number" id="dy" value="0" min="-5" max="5" step="0.5"></label></div><small>正の数で右・下、負の数で左・上に移動します。</small><button id="zero">位置をリセット</button></div>
+<div id="alignPane" class="form" hidden><h2>印刷位置の調整</h2><p>宛名面の文字全体を移動します。郵便番号の枠に合わせて、まず1枚だけ試し刷りしてください。</p><div class="grid"><label>左右（mm）<input type="number" id="dx" value="0" min="-5" max="5" step="0.5"></label><label>上下（mm）<input type="number" id="dy" value="0" min="-5" max="5" step="0.5"></label></div><small>正の数で右・下、負の数で左・上に移動します。</small><button id="zero">位置をリセット</button></div>
 </div>
 <div id="backTools" class="form" hidden>
 <div class="between"><h2>裏面をつくる</h2><button type="button" id="makeYear">年賀状を追加</button></div>
@@ -77,10 +77,10 @@
 </div>
 </section>
 </main>
-<footer><button type="button" id="cloudState" aria-live="polite">読み込み中</button><span class="status" id="status" role="status">宛先を確認してから、印刷する相手を選んでください。</span><div class="row"><button id="selection">選択中 0 件</button><button id="print" class="primary" data-ico="print">印刷へ</button></div></footer>
+<footer><button type="button" id="cloudState" aria-live="polite">読み込み中</button><button id="localReturn" hidden>元の作業へ</button><span class="status" id="status" role="status">宛先を確認してから、印刷する相手を選んでください。</span><div class="row"><button id="selection">選択中 0 件</button><button id="duplex" aria-haspopup="dialog">両面印刷</button><button id="print" class="primary" data-ico="print">印刷へ</button></div></footer>
 </div>
 <input type="file" id="logoFile" accept="image/jpeg,image/png,image/webp" hidden>
-<input type="file" id="estimateFile" accept=".csv,.tsv,.txt" hidden><input type="file" id="atdFile" accept=".atd" hidden><input type="file" id="projectFile" accept=".json" hidden><input type="file" id="csvFile" accept=".csv,.tsv,.txt" hidden><input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp" hidden>
+<input type="file" id="estimateFile" accept=".csv,.tsv,.txt" hidden><input type="file" id="atdFile" accept=".atd" hidden><input type="file" id="projectFile" accept=".hagaki,.json,application/json,application/octet-stream" hidden><input type="file" id="csvFile" accept=".csv,.tsv,.txt" hidden><input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp" hidden>
 <dialog id="dlg"><div class="between"><h2 id="dialogTitle"></h2><button aria-label="閉じる" class="text" id="close" data-ico="x"></button></div><div id="dialogBody"></div></dialog>
 <div id="printArea"></div>
 <script id="data" nonce="__NONCE__" type="application/json">{"business":true,"book":[{"name":"","company":"","addr":"","group":"取引先","source":"手入力"}]}</script>
