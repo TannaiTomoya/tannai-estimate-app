@@ -65,6 +65,24 @@ export default function HomePage() {
           下のステージどおり進めれば迷いません。
         </p>
 
+        <a
+          className={styles.sample}
+          href="/estimate/head.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="改良ヘッドの見積もりとCAD図面を試す（ログイン不要・別タブで開きます）"
+        >
+          <svg viewBox="0 0 60 60" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <path d="M28 3h4v7h2v39h-8V10h2zM26 16H9v3h17m8-3h17v3H34M26 26H7l-1 2 1 3h19m8-5h19l1 2-1 3H34M26 37H7l-1 2 1 3h19m8-5h19l1 2-1 3H34M4 49h52v3H4zM7 52v4m6-4v4m6-4v4m6-4v4m5-4v6m5-6v4m6-4v4m6-4v4m6-4v4" />
+            <path d="M2 8h56M30 0v60" strokeDasharray="3 3" strokeWidth="0.8" />
+          </svg>
+          <span>
+            <strong>改良ヘッドの見積もり</strong>
+            <small>寸法に合わせて金額とCAD図面が変わります。</small>
+          </span>
+          <span className={styles.sampleLink}>ログイン不要 ↗</span>
+        </a>
+
         <section className={styles.screen} aria-label="遊び方">
           <p className={styles.screenLabel}>HOW TO PLAY</p>
           <ol className={styles.steps}>

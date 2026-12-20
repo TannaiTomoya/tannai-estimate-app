@@ -86,6 +86,15 @@ export default async function EstimatesPage({ searchParams }) {
         <Link className={styles.primaryLink} href="/estimates/new">
           新規見積もりを作成する
         </Link>
+        <a
+          className={styles.secondaryLink}
+          href="/estimate/head.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="改良ヘッドの作例を試す（別タブで開きます）"
+        >
+          改良ヘッドの作例 ↗
+        </a>
         {!skip && <a className={styles.secondaryLink} href="/hagaki">はがき日和</a>}
         {!skip && <a className={styles.secondaryLink} href="#inquiries">修理相談へ</a>}
         <a className={styles.secondaryLink} href="#archive">過去の見積もりへ</a>

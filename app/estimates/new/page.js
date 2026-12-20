@@ -34,10 +34,19 @@ export default async function NewEstimatePage({ searchParams }) {
   return (
     <main>
       <div className={styles.page}>
-        <div className={styles.topNav}>
+        <div className={`${styles.topNav} ${styles.newEstimateNav}`}>
           <Link href={item ? "/estimates#inquiries" : "/estimates"}>← 一覧へ</Link>
           <h1>{item ? "修理相談から見積書を作成" : "新規見積もり作成"}</h1>
-          <span />
+          <a
+            className={styles.headExample}
+            href="/estimate/head.html"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="改良ヘッドの作例を試す（別タブで開きます）"
+            title="入力中の見積もりを残して、別タブで作例を開きます"
+          >
+            改良ヘッドの作例を試す <span aria-hidden="true">↗</span>
+          </a>
         </div>
         <InquiryReference item={item} />
         {item && <DeliveryHistory history={history} />}

@@ -32,6 +32,31 @@
   color: #e8f4f8;
 }
 
+.newEstimateNav {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+
+.newEstimateNav .headExample {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-block: 0.5rem;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.headExample:is(:hover, :focus-visible) {
+  color: var(--primary);
+}
+
+@media (max-width: 700px) {
+  .newEstimateNav .headExample {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
+
 .banner {
   background: var(--skip-bg);
   color: var(--skip-text);
