@@ -79,12 +79,13 @@ function Inquiry({ item, reference = false }) {
           <div className={styles.comparison}>
             <p>{head.size}</p>
             <p>{head.plates}</p>
+            {head.shaft && <p>{head.shaft}</p>}
             <div className={styles.drawings}>
               <a className={styles.reply} href={head.cadUrl} target="_blank" rel="noopener noreferrer">
                 CAD図面を開く <span aria-hidden="true">↗</span>
               </a>
               <a className={styles.reply} href={head.estimateUrl} target="_blank" rel="noopener noreferrer">
-                試算条件と図面を確認 <span aria-hidden="true">↗</span>
+                {head.shaft ? "訂正後の材料明細・試算条件と図面を確認" : "試算条件と図面を確認"} <span aria-hidden="true">↗</span>
               </a>
             </div>
             <p className={styles.basis}>図面は相談用です。製作には使用できません。</p>

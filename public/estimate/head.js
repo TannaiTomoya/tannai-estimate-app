@@ -103,39 +103,101 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   const kgPerMm3 = 7.85e-6;
   const tube = (outer, wall, length) => Math.PI * (outer - wall) * wall * length;
 
+  // Rows 0–6 follow the drawing unless a value is explicitly overridden.
+  // Wire order: id, name, count, a, b, c, purchase rate, type (added rows only).
+  // Null = calculated default. [id] = excluded standard part.
+  function defaults(i) {
+    const span=Number(((i.diameter-190.7)/2).toFixed(2));
+    return [
+      [0,'主軸',1,190.7,i.shaftThickness??20,i.length-145,i.price,'pipe'],
+      [1,'攪拌羽根',2,i.wingThickness,175,span,i.price,'plate'],
+      [2,'共回り羽根',4,i.wingThickness,170,(i.diameter-254)/2,i.price,'plate'],
+      [3,'掘削羽根',2,i.cutterThickness,190,span,i.price,'plate'],
+      [4,'共回りボス',2,254,30,200,i.price,'pipe'],
+      [5,'ドーナツプレート',4,36,260,190,i.price,'ring'],
+      [6,'固定板',2,19,50,180,i.price,'plate'],
+    ];
+  }
+  function check(value,min,max,label,factor=1){
+    if(!Number.isFinite(value)||value<min||value>max||Math.round(value*factor)/factor!==value)
+      throw Error(label+'は'+min+'〜'+max+'の範囲で'+(factor===1?'整数':1/factor+'刻み')+'で入力してください。');
+  }
+  function literal(s,max){
+    return typeof s==='string' && s.length<=max && s.trim()!=='' &&
+      !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s);
+  }
+  function assemble(i){
+    const rows=defaults(i),changes=i.edits??[];
+    let last=-1;
+    if(!Array.isArray(changes)||changes.length>27)throw Error('追加できる部品は20行までです。');
+    for(const change of changes){
+      if(!Array.isArray(change))throw Error('材料明細を確認してください。');
+      const id=change[0];
+      if(!Number.isInteger(id)||id<=last||id>=27||id>rows.length)throw Error('明細番号が正しくありません。');
+      last=id;
+      if(id<7){
+        if(change.length===1){rows[id]=null;continue;}
+        if(change.length!==7 || (id===0&&(change[3]!==null||change[4]!==null)) ||
+           (id>0&&id<4&&change[3]!==null))throw Error('連動する寸法は図面の入力欄で変更してください。');
+        for(let k=1;k<=6;k++)if(change[k]!==null)rows[id][k]=change[k];
+      }else{
+        if(change.length!==8||!['pipe','plate','buy','kg'].includes(change[7]))throw Error('部品の種類を選択してください。');
+        const row=change.slice();
+        if(row[6]===null&&row[7]!=='buy')row[6]=i.price;
+        rows.push(row);
+      }
+    }
+    return rows.filter(Boolean);
+  }
+  function costRow(part){
+    const [id,name,count,a,b,c,rate,kind]=part;
+    if(!literal(name,20))throw Error('部品名は1〜20文字で入力してください。');
+    check(count,1,999,'点数');
+    check(rate,0,kind==='buy'?10000000:10000,kind==='buy'?'仕入単価':'kg単価');
+    let kg=0,spec, yen;
+    if(kind==='buy'||kind==='kg'){
+      if(typeof a!=='string'||(a!==''&&!literal(a,32))||c!==null||(kind==='buy'&&b!==null))throw Error('規格は32文字以内で入力してください。');
+      spec=a||'規格指定なし';
+      if(kind==='kg'){check(b,0.001,10000,'1点の質量',1000);kg=b*count;}
+      else yen=rate*count;
+    }else{
+      check(a,0.1,3000,kind==='pipe'?'外径':'板厚',10);
+      check(b,0.1,5000,kind==='pipe'?'肉厚':kind==='ring'?'外径':'幅',10);
+      check(c,id===0?1:0.1,10000,id===5?'内径':'長さ',id===0?10:100);
+      if(kind==='plate'){
+        spec=a+'t × '+b+' × '+c+'L';
+        // Round only once, after multiplying exact hundredths of mm and density.
+        const volume=BigInt(Math.round(a*10))*BigInt(Math.round(b*10))*BigInt(Math.round(c*100))*BigInt(count);
+        const mass=volume*785n;
+        kg=Number(mass)/1e12;
+        yen=Number((mass*BigInt(rate)+500000000000n)/1000000000000n);
+      }else if(kind==='pipe'){
+        if(b*2>=a)throw Error('パイプの肉厚は外径の半分未満にしてください。');
+        kg=tube(a,b,c)*count*kgPerMm3;
+        spec='φ'+a+' × '+b+'t × '+c+'L';
+      }else{
+        if(c>=b)throw Error('内径は外径より小さくしてください。');
+        kg=tube(b,(b-c)/2,a)*count*kgPerMm3;
+        spec=a+'t × φ'+b+' × 内径φ'+c;
+      }
+    }
+    if(kg>1000000)throw Error('1行の質量が100万kgを超えています。寸法と点数を確認してください。');
+    return {id,name,spec,count,kg,yen:yen??Math.round(kg*rate),part};
+  }
+  function normalized(input){
+    const edits=input.edits??[];
+    const shaft=edits.find(e=>e[0]===0);
+    return {...input,edits,shaftThickness:input.shaftThickness??20,
+      shaftLength:shaft?.[5]??input.length-145,shaftIncluded:shaft?.length!==1};
+  }
   globalThis.priceHeadEstimate = function priceHeadEstimate(input) {
     validate(input);
-    const { diameter, length, wingThickness, cutterThickness, quantity,
-      price, markup, workers, days, labor, misc } = input;
-    const shaftLength = length - 145;
-    const wingSpan = (diameter - 190.7) / 2;
-    const counterSpan = (diameter - 254) / 2;
-    const cutterSpan = wingSpan;
-    const dims = { diameter, length, wingThickness, cutterThickness,
-      shaftLength, wingSpan, counterSpan, cutterSpan };
-
-    // 1台分の素材取り寸法。穴・曲面の加工減、刃先や溶接材等の追加分は含めない。
-    function row(name, spec, count, volume) {
-      const kg = count * volume * kgPerMm3;
-      return { name, spec, count, kg, yen: Math.round(kg * price) };
-    }
-    function plate(name, count, thickness, width, span) {
-      const spec = thickness + 't × ' + width + ' × ' + span + 'L';
-      // 長さの最小単位は0.05 mm。ちょうど0.5円の端数が浮動小数点で切り下がらないよう、
-      // 質量の分子を整数で求め、単価を掛けた後に一度だけ割る。
-      const numerator = count * thickness * width * Math.round(span * 20) * 785;
-      const denominator = 20 * 100000000;
-      return { name, spec, count, kg: numerator / denominator, yen: Math.round(numerator * price / denominator) };
-    }
-    const rows = [
-      row('主軸', 'φ190.7 × 20t（仮定）× ' + shaftLength + 'L', 1, tube(190.7, 20, shaftLength)),
-      plate('攪拌羽根', 2, wingThickness, 175, wingSpan),
-      plate('共回り羽根', 4, wingThickness, 170, counterSpan),
-      plate('掘削羽根', 2, cutterThickness, 190, cutterSpan),
-      row('共回りボス', 'φ254 × 30t × 200L', 2, tube(254, 30, 200)),
-      row('ドーナツプレート', '36t × φ260 × 内径φ190', 4, tube(260, (260 - 190) / 2, 36)),
-      plate('固定板', 2, 19, 50, 180),
-    ];
+    const {diameter,length,wingThickness,cutterThickness,quantity,markup,workers,days,labor,misc,shaftThickness,shaftLength}=normalized(input);
+    check(shaftThickness,1,90,'主軸肉厚',10);
+    const wingSpan=(diameter-190.7)/2;
+    const dims={diameter,length,wingThickness,cutterThickness,shaftThickness,shaftLength,wingSpan,
+      counterSpan:(diameter-254)/2,cutterSpan:wingSpan};
+    const rows=assemble(input).map(costRow);
     const mass = rows.reduce((sum, item) => sum + item.kg, 0);
     const purchase = rows.reduce((sum, item) => sum + item.yen, 0);
     const base = {
@@ -152,6 +214,31 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     });
     return { ...totals, riskAlerts: single.riskAlerts, rows, mass, purchase, dims, unitLabor };
   };
+  const fieldNames=Object.keys(fields);
+  function cadKey(i){
+    return [i.diameter,i.length,i.wingThickness,i.cutterThickness,i.shaftThickness,i.shaftLength,Number(i.shaftIncluded)].join(',');
+  }
+  function encode(input){
+    const i=normalized(input);
+    const values=[...fieldNames.map(k=>i[k]),i.shaftThickness,i.shaftLength,Number(i.shaftIncluded)];
+    const data=new TextEncoder().encode(JSON.stringify(i.edits));
+    const suffix=btoa(String.fromCharCode(...data)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    return '#head-v2='+values.join(',')+'~'+suffix;
+  }
+  function decode(hash){
+    if(typeof hash!=='string'||hash.length>6500)throw Error('試算のリンクを確認してください。');
+    const match=/^#head-v2=([0-9.,]+)~([A-Za-z0-9_-]+)$/.exec(hash);
+    if(!match)throw Error('試算の形式が正しくありません。');
+    const nums=match[1].split(',').map(Number);
+    const bytes=Uint8Array.from(atob(match[2].replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+    const edits=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    const input=Object.fromEntries(fieldNames.map((k,j)=>[k,nums[j]]));
+    const i=normalized({...input,edits,shaftThickness:nums[11]});
+    globalThis.priceHeadEstimate(i);
+    if(encode(i)!==hash)throw Error('主軸や部品の内容が一致しません。');
+    return i;
+  }
+  globalThis.HeadBOM={defaults,assemble,normalized,costRow,encode,decode,cadKey};
 })();
 
 // Estimate-only front elevation based on CadMac/assembly.js, in model mm.
@@ -159,17 +246,23 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
 (() => {
   'use strict';
   function dimension(value,min,max,step,name){
-    if(!Number.isInteger(value)||value<min||value>max||(value-min)%step)
+    const valid=Number.isFinite(value)&&(step===0.1?Math.round(value*10)/10===value:
+      Number.isInteger(value)&&(value-min)%step===0);
+    if(!valid||value<min||value>max)
       throw new RangeError(name+'は'+min+'〜'+max+' mm（'+step+' mm刻み）で指定してください。');
     return value;
   }
   globalThis.drawHeadEstimate = function drawHeadEstimate({
-    diameter=1600,length=2000,wingThickness=36,cutterThickness=45
+    diameter=1600,length=2000,wingThickness=36,cutterThickness=45,
+    shaftThickness=20,shaftLength=length-145,shaftIncluded=true
   }={}){
     dimension(diameter,1200,2000,10,'外径');
     dimension(length,1700,2400,5,'本体長');
     dimension(wingThickness,24,50,1,'攪拌・共回り羽根の板厚');
     dimension(cutterThickness,30,60,1,'掘削羽根の板厚');
+    dimension(shaftThickness,1,90,0.1,'主軸の肉厚');
+    dimension(shaftLength,1,10000,0.1,'主軸の素材長');
+    if(typeof shaftIncluded!=='boolean')throw new TypeError('主軸の明細を確認してください。');
     const entities = [];
     function line(x1,y1,x2,y2,layer='PART'){
       if(x1!==x2||y1!==y2)entities.push({type:'line',x1,y1,x2,y2,layer});
@@ -206,6 +299,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     // The nominal length starts at the collar. The coupling projects 250 mm
     // above this datum. Only the five otherwise equal axial spaces can vary.
     const radius=diameter/2, shaft=190.7/2;
+    const shaftInnerDiameter=(1907-2*Math.round(shaftThickness*10))/10;
     const gap=(length-965)/5;
     const segments=[20,100,gap,100,gap,170,gap,100,gap,170,gap,160,145];
     const m=[length];
@@ -388,14 +482,61 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     bladeNote('共回り羽根',wingThickness,170,counterSpan,5,radius-80,mid(5));
     bladeNote('掘削羽根',cutterThickness,190,wingSpan,11,radius-71,256);
 
+    // 主軸外径は固定。素材長は材料取りの値であり、正面図の基準長とは別。
+    // 正面図と同じ実寸の断面を右側の引出線の間に置く。
+    const cx=right(705), cy=mid(7)+48;
+    if(shaftIncluded){
+      const bore=shaftInnerDiameter/2;
+      circle(cx,cy,shaft);
+      circle(cx,cy,bore);
+      line(cx-115,cy,cx+115,cy,'AXIS');
+      line(cx,cy-115,cx,cy+115,'AXIS');
+      // 45度のハッチングは内周で切り、穴には入れない。
+      for(let offset=-80;offset<=80;offset+=20){
+        const point=t=>[cx+(t-offset)*Math.SQRT1_2,cy+(t+offset)*Math.SQRT1_2];
+        const outer=Math.sqrt(shaft*shaft-offset*offset);
+        const inner=Math.sqrt(Math.max(0,bore*bore-offset*offset));
+        if(inner===0)line(...point(-outer),...point(outer),'NOTE');
+        else if(outer-inner>=5){
+          line(...point(-outer),...point(-inner),'NOTE');
+          line(...point(inner),...point(outer),'NOTE');
+        }
+      }
+      // Explicit dashes preserve the bore outline in R12 DXF as well as SVG.
+      // Break around the label, hatch marks and dimension leaders.
+      for(const x of [-bore,bore]){
+        const hidden=(lo,hi)=>{
+          const n=Math.max(1,Math.round((hi-lo)/44));
+          const unit=(hi-lo)/(n-.38);
+          for(let i=0;i<n;i++)line(x,lo+i*unit,x,lo+(i+.62)*unit,'NOTE');
+        };
+        hidden(wingRoot+5,mid(2)-36);
+        hidden(mid(2)+36,m[2]-5);
+        hidden(m[5]+41,m[4]+2);
+        hidden(mid(7)+65,m[6]-41);
+        hidden(m[9]+41,mid(7)-65);
+      }
+      label(cx,cy+165,'主軸パイプ断面',47);
+      label(cx,cy-163,'肉厚 '+shaftThickness+' mm',49);
+      label(cx,cy-229,'外径 φ190.7',45);
+      label(cx,cy-294,'内径 φ'+shaftInnerDiameter,45);
+      label(cx,cy-359,'素材長 '+shaftLength+' mm',45);
+    }else{
+      label(cx,cy,'主軸パイプは明細対象外',44);
+      label(cx,cy-67,'正面図は参考形状',43);
+    }
+
     // This projection is not a cut list. Quantities and costing are handled
     // separately, never inferred from the drawn contours or the two-hole inset.
     return {entities,spec:{shape:'head',width:diameter,height:length,thickness:0,
-        diameter,length,wingThickness,cutterThickness,gap,wingSpan,counterSpan,cutterSpan:wingSpan},
-      summary:title+' 共回り防止付　羽根'+wingThickness+'t・掘削'+cutterThickness+'t（見積参考図）',
+        diameter,length,wingThickness,cutterThickness,gap,wingSpan,counterSpan,cutterSpan:wingSpan,
+        shaftThickness,shaftLength,shaftIncluded,shaftInnerDiameter},
+      summary:title+' 共回り防止付　羽根'+wingThickness+'t・掘削'+cutterThickness+'t　'+
+        (shaftIncluded?'主軸肉厚 '+shaftThickness+' mm':'主軸は明細対象外')+'（見積参考図）',
       base:'改良ヘッド',area:0,perimeter:0,holes:0};
   };
 })();
+
 
 /* SVG preview in model units. Surface data never passes through an HTML parser. */
 (() => {
@@ -843,26 +984,185 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       r.style.setProperty('--progress',(r.value-r.min)/(r.max-r.min)*100+'%');
     }
   }
-  function renderRows(q){
-    const rows=q.rows.map(item=>{
-      const tr=document.createElement('tr');
-      for(const part of [item.name,item.spec,item.count,kg(item.kg),yen(item.yen)]){
-        const td=document.createElement('td');td.textContent=part;tr.append(td);
-      }
-      return tr;
-    });
-    $('rows').replaceChildren(...rows);
-    show('sumKg',kg(q.mass));show('sumYen',yen(q.purchase));
+  const bom=globalThis.HeadBOM;
+  const shaft=$('shaftThickness');
+  const inputNames=['shaftThickness','wingThickness','wingThickness','cutterThickness'];
+  const choices={buy:'購入品',pipe:'パイプ',plate:'鋼板',kg:'重量指定'};
+  let edits=[],removed=[],layout='';
+  function readInput(){
+    const i=Object.fromEntries(fields.map(id=>[id,$(id).valueAsNumber]));
+    return bom.normalized({...i,shaftThickness:shaft.valueAsNumber,edits});
   }
+  function node(parent,tag,cls,label){
+    const el=document.createElement(tag);
+    if(cls)el.className=cls;
+    if(label!==undefined)el.textContent=label;
+    parent.append(el);return el;
+  }
+  function action(parent,label,handler,cls=''){
+    const el=node(parent,'button',cls,label);el.type='button';el.onclick=handler;return el;
+  }
+  function override(id){return edits.find(e=>e[0]===id);}
+  function replace(id,row){
+    edits=edits.filter(e=>e[0]!==id);
+    if(row)edits.push(row);
+    edits.sort((a,b)=>a[0]-b[0]);
+  }
+  function fresh(){layout='';update();}
+  function customCount(){return edits.filter(e=>e[0]>=7).length;}
+  function addPart(type,name=''){
+    if(customCount()>=20)return;
+    const id=7+customCount();
+    const part=[id,name,1,type==='buy'||type==='kg'?'':NaN,type==='buy'?null:NaN,
+      type==='buy'||type==='kg'?null:NaN,type==='buy'?NaN:null,type];
+    replace(id,part);fresh();
+    const target=$('part-'+id+'-'+(name?3:1));
+    target.focus();target.scrollIntoView({block:'center'});
+  }
+  function removePart(id){
+    const previous=override(id);
+    if(id<7)replace(id,[id]);
+    else{
+      replace(id);
+      edits=edits.map(r=>r[0]>id?[r[0]-1,...r.slice(1)]:r);
+    }
+    removed.push([id,previous]);fresh();
+    $('undoTop').focus({preventScroll:true});
+  }
+  $('undoTop').onclick=$('undoPart').onclick=()=>{
+    if(!removed.length)return;
+    const [id,old]=removed.at(-1);
+    if(id>=7&&customCount()>=20){message('先に追加部品を1行削除してください。');return;}
+    removed.pop();
+    if(id>=7)edits=edits.map(r=>r[0]>=id?[r[0]+1,...r.slice(1)]:r);
+    replace(id,old);fresh();
+    $('part-'+id+'-1').focus();
+  };
+  $('addPart').onclick=()=>addPart($('partType').value);
+  $('addPipe').onclick=()=>addPart('pipe','共回り防止軸パイプ');
+  function setPart(id,k,value){
+    const change=(override(id)||[id,null,null,null,null,null,null]).slice();
+    change[k]=value;
+    replace(id,change.slice(1).every(v=>v===null)?null:change);
+  }
+  function makeRow(part){
+    const [id,name,,,,,,kind]=part;
+    const box=node($('rows'),'div','partRow');box.id='part-'+id;
+    const left=node(box,'div','partName'),sizes=node(box,'div','partSizes');
+    const buy=kind==='buy',flex=buy||kind==='kg';
+    function field(parent,k,label,opts={}){
+      const wrap=node(parent,'label',opts.className||'');
+      node(wrap,'span','',label);
+      const el=node(wrap,'input');el.id='part-'+id+'-'+k;
+      el.setAttribute('aria-label',(id<7?name:'追加部品'+(id-6))+' '+label);
+      if(opts.text){el.type='text';el.maxLength=opts.text;}
+      else{
+        el.type='number';el.min=opts.min??0.1;el.max=opts.max??10000;el.step=opts.step??0.1;
+        el.inputMode=el.step==='1'?'numeric':'decimal';
+      }
+      el.autocomplete='off';el.required=!opts.optional;
+      if(opts.hint)el.placeholder=opts.hint;
+      el.addEventListener('input',()=>{
+        if(opts.link)$(opts.link).value=el.value;
+        else setPart(id,k,opts.text?el.value:el.valueAsNumber);
+        update();
+      });
+      el.addEventListener('blur',()=>{if(!opts.text&&el.value&&!el.validity.badInput)el.value=String(el.valueAsNumber);});
+      return el;
+    }
+    field(left,1,id<7?'部品名':choices[kind]+'・部品名',{text:20,hint:'部品名を入力'});
+    const qty=node(left,'div','partQty');
+    field(qty,2,'点数',{min:1,max:999,step:1});
+    if(id<7){
+      const reset=action(qty,'自動に戻す',()=>{replace(id);fresh();},'rowReset');
+      reset.title='この行の手動訂正を解除。図面の寸法はそのままです。';
+    }
+    if(flex){
+      field(sizes,3,'規格・寸法（任意）',{text:32,optional:true,className:'partSpec',hint:'例　M16 × 50'});
+      if(!buy)field(sizes,4,'kg / 点',{min:0.001,step:0.001});
+    }else if(kind==='pipe'){
+      if(id===0){
+        const dim=node(sizes,'div','fixedDia');
+        node(dim,'span','','外径');node(dim,'b','','φ190.7');
+      }else field(sizes,3,'外径',{max:3000});
+      field(sizes,4,'肉厚',id===0?{link:'shaftThickness',min:1,max:90}:{max:5000});
+      field(sizes,5,'素材長',id===0?{min:1}:{step:0.01});
+    }else{
+      const linked=id>=1&&id<=3;
+      field(sizes,3,'板厚',linked?{link:inputNames[id],min:id===3?30:24,max:id===3?60:50,step:1}:{max:3000});
+      field(sizes,4,kind==='ring'?'外径':'幅',{max:5000});
+      field(sizes,5,kind==='ring'?'内径':'長さ',{step:0.01});
+    }
+    const rate=node(box,'div','partRate');
+    field(rate,6,buy?'円 / 点':'円 / kg',{min:0,max:buy?10000000:10000,step:1});
+    if(!buy)action(rate,'共通単価に戻す',()=>{setPart(id,6,null);update();},'useRate');
+    const total=node(box,'div','partTotal');
+    node(total,'span','partKg');node(total,'b','partYen');
+    const del=action(total,'削除',()=>removePart(id),'partRemove');
+    del.setAttribute('aria-label',name+'を削除');
+    node(box,'div','partError').setAttribute('role','alert');
+  }
+  function renderEditor(i){
+    const rows=bom.assemble(i);
+    const shape=rows.map(r=>r[0]+r[7]).join(',');
+    if(shape!==layout){
+      $('rows').replaceChildren();rows.forEach(makeRow);layout=shape;
+    }
+    const sharedValid=fields.every(id=>$(id).validity.valid)&&shaft.validity.valid;
+    let issue='';
+    for(const part of rows){
+      const id=part[0],box=$('part-'+id),change=override(id);
+      for(let k=1;k<=6;k++){
+        const el=$('part-'+id+'-'+k);
+        if(!el)continue;
+        if(document.activeElement!==el)el.value=Number.isNaN(part[k])?'':part[k];
+        el.classList.toggle('custom',(id<7&&change?.[k]!=null)||(id===0&&k===4&&i.shaftThickness!==20));
+      }
+      const rate=box.querySelector('.useRate');
+      if(rate)rate.hidden=change?.[6]==null;
+      const reset=box.querySelector('.rowReset');
+      if(reset)reset.hidden=!change;
+      box.querySelector('.partRemove').setAttribute('aria-label',(part[1]||'追加部品')+'を削除');
+      const error=box.querySelector('.partError');
+      let row=null;
+      try{
+        row=bom.costRow(part);
+        error.textContent='';
+      }catch(e){
+        error.textContent=sharedValid?e.message:'';
+        if(!issue)issue=e.message;
+      }
+      box.querySelector('.partKg').textContent=row?.kg?kg(row.kg)+' kg':'—';
+      box.querySelector('.partYen').textContent=row?yen(row.yen):'—';
+    }
+    $('undoTop').hidden=$('undoPart').hidden=!removed.length;
+    $('addPipe').disabled=$('addPart').disabled=customCount()>=20;
+    $('emptyRows').hidden=rows.length>0;
+    show('partCount',rows.length+'行 / 1台');
+    show('partStatus',!i.shaftIncluded?'主軸を明細から外しています。図面は参考形状です。':
+      Number.isFinite(i.shaftThickness)&&shaft.validity.valid?'主軸の内径 φ'+number((1907-Math.round(i.shaftThickness*10)*2)/10)+' mm':'主軸の肉厚を確認してください。');
+    for(const b of document.querySelectorAll('[data-wall]'))b.setAttribute('aria-pressed',String(Number(b.dataset.wall)===i.shaftThickness));
+    if(!sharedValid)issue='';
+    problem('partProblem',issue);
+    return issue;
+  }
+  function clearEdits(){edits=[];removed=[];layout='';}
+  for(const b of document.querySelectorAll('[data-wall]'))b.onclick=()=>{
+    shaft.value=b.dataset.wall;update();
+  };
+  shaft.addEventListener('input',update);
+  $('toParts').onclick=()=>$('bom').scrollIntoView({block:'start'});
+  $('toDrawing').onclick=()=>$('stage').scrollIntoView({block:'center'});
   function update(){
     ranges();
-    const input=Object.fromEntries(fields.map(id=>[id,$(id).valueAsNumber]));
+    const input=readInput();
+    const issue=renderEditor(input);
     const {diameter,length,wingThickness,cutterThickness,quantity}=input;
     $('less').disabled=quantity<=1;
     $('more').disabled=quantity>=20;
     problem('geometryError');problem('priceError');
     for(const id of fields)$(id).setAttribute('aria-invalid',String(!$(id).validity.valid));
-    const next=dims.map(id=>input[id]).join(',');
+    const next=bom.cadKey(input);
     let geometryError=false;
     try{
       if(next!==key){
@@ -872,9 +1172,10 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       $('blank').hidden=true;
       show('size','φ'+number(diameter)+' × '+number(length));
       show('gap',model.spec.gap+' mm');
+      if(issue)throw Error(issue);
       const quote=globalThis.priceHeadEstimate(input);
-      const base=globalThis.priceHeadEstimate({...input,...standard});
-      const title='改良ヘッド φ'+diameter+' × '+length+'L　羽根'+wingThickness+'t・掘削'+cutterThickness+'t';
+      const base=globalThis.priceHeadEstimate({...input,...standard,shaftThickness:20,edits:[]});
+      const title='改良ヘッド φ'+diameter+' × '+length+'L　羽根'+wingThickness+'t・掘削'+cutterThickness+'t　主軸'+(input.shaftIncluded?input.shaftThickness+'t':'対象外');
       current={input,model,quote,title};
       $('title').value=title;
       show('mass',kg(quote.mass)+' kg');show('purchase',yen(quote.purchase));
@@ -886,7 +1187,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       show('mobileTotal',yen(quote.totalWithTax));show('miscCost',yen(input.misc));
       show('unitHint',quantity+'台分の仕入額 '+yen(quote.materialPurchaseTotal)+'　×　掛け率 '+input.markup+'　＝　材料費 '+yen(quote.materialCost));
       show('ratesInfo','1台の工賃 '+yen(quote.unitLabor)+' × '+quantity+'台。諸経費を含む税抜合計は '+yen(quote.subtotal)+' です。');
-      renderRows(quote);
+      show('sumKg',kg(quote.mass)+' kg');show('sumYen',yen(quote.purchase));show('partsTotal',yen(quote.totalWithTax));
       if(isPublic)$('openCad').href='https://tannai-cad-prototype.vercel.app/#head='+next;
     }catch(error){
       current=null;$('title').value='';
@@ -895,16 +1196,18 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
         key='';model=null;globalThis.CadPreview.setModel(null);
         $('blank').hidden=false;show('size','—');show('gap','—');
       }
-      const top=geometryError||!$('quantity').validity.valid;
-      problem(top?'geometryError':'priceError',error.message);
+      const top=geometryError||!$('quantity').validity.valid||!shaft.validity.valid;
+      problem(top?'geometryError':'priceError',issue?'材料明細の入力を確認してください。':error.message);
       for(const id of ['mass','purchase','totalWithTax','mobileTotal','difference','materialCost','laborCost','miscCost','taxAmount','sumKg','sumYen'])show(id,'—');
-      $('rows').replaceChildren();show('unitHint','');show('ratesInfo','');
-      show('difference',top?'寸法・台数を確認':'単価・工賃を確認');
+      show('partsTotal','—');show('unitHint','');show('ratesInfo','');
+      show('difference',top?'寸法・台数を確認':issue?'材料明細を確認':'単価・工賃を確認');
       $('openCad').removeAttribute('href');
     }
     for(const id of ['print','dxf','saveCad'])$(id).disabled=!current;
     $('openCad').hidden=!current||!isPublic;
-    $('inquire').disabled=!current||!$('linkError').hidden;
+    const tooLong=current&&bom.encode(input).split('~')[1].length>1350;
+    problem('shareError',tooLong?'明細が問い合わせの文字数上限を超えました。部品名や規格を短くするか、印刷・PDF保存をご利用ください。':'');
+    $('inquire').disabled=!current||!$('linkError').hidden||!!tooLong;
   }
   for(const id of fields)$(id).addEventListener('input',update);
   for(const id of dims.slice(0,2))$(id+'Range').addEventListener('input',e=>{$(id).value=e.target.value;update();});
@@ -914,6 +1217,8 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   $('jump').onclick=()=>$('rates').scrollIntoView({block:'start',behavior:'smooth'});
   $('goTotals').onclick=()=>$('result').scrollIntoView({block:'center',behavior:'smooth'});
   $('reset').onclick=()=>{
+    clearEdits();shaft.value=shaft.defaultValue;
+    if(location.hash.startsWith('#head'))history.replaceState(history.state,'',location.pathname+location.search);
     problem('linkError');
     for(const id of fields)$(id).value=$(id).defaultValue;
     for(const id of ['grid','dim','axis'])if($(id).getAttribute('aria-pressed')==='false')$(id).click();
@@ -943,16 +1248,28 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     const hash=location.hash;
     if(!hash.startsWith('#head'))return;
     try{
-      if(hash.length>128)throw new Error();
-      // Legacy CAD links include only the four dimensions.
-      const keys=hash.startsWith('#head=')?dims:fields;
-      const prefix=keys===dims?'#head=':headVersion;
-      const values=hash.slice(prefix.length).split(',').map(Number);
-      if(values.length!==keys.length||prefix+values.join(',')!==hash)throw new Error();
-      const input=Object.fromEntries(keys.map((id,i)=>[id,values[i]]));
-      if(keys===dims)globalThis.drawHeadEstimate(input);
-      else globalThis.priceHeadEstimate(input);
-      for(const id of keys)$(id).value=input[id];
+      let i;
+      if(hash.startsWith('#head-v2='))i=bom.decode(hash);
+      else{
+        if(hash.length>128)throw Error();
+        const fromCad=hash.startsWith('#head=');
+        const prefix=fromCad?'#head=':headVersion;
+        const values=hash.slice(prefix.length).split(',').map(Number);
+        if((fromCad?![4,7].includes(values.length):values.length!==fields.length)||prefix+values.join(',')!==hash)throw Error();
+        i=Object.fromEntries(fields.map((id,j)=>[id,fromCad&&j>=4?Number($(id).defaultValue):values[j]]));
+        if(fromCad&&values.length===7){
+          const [,length,,,wall,stock,include]=values;
+          if(![0,1].includes(include))throw Error();
+          i.shaftThickness=wall;
+          i.edits=!include?[[0]]:stock===length-145?[]:[[0,null,null,null,null,stock,null]];
+        }
+        i=bom.normalized(i);
+        globalThis.priceHeadEstimate(i);
+        if(fromCad&&values.length===7&&bom.cadKey(i)!==values.join(','))throw Error();
+      }
+      clearEdits();edits=i.edits;
+      shaft.value=i.shaftThickness;
+      for(const id of fields)$(id).value=i[id];
       problem('linkError');
     }catch{
       problem('linkError','リンクの試算条件を読み込めませんでした。「初期値に戻す」を押してから条件を入力してください。');
@@ -961,8 +1278,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   $('inquire').onclick=()=>{
     update();
     if($('inquire').disabled)return;
-    const hash=headVersion+fields.map(id=>current.input[id]).join(',');
-    // Preserve these settings when returning with the browser's Back button.
+    const hash=bom.encode(current.input);
     history.replaceState(history.state,'',hash);
     location.assign('https://tannai-kenki-iwate.co.jp/contact'+hash);
   };
@@ -1107,7 +1423,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   }
   globalThis.CadPaper={render,defaults,bounds};
 })();
-// Both the preview and the print job use the same two self-contained SVG sheets.
+// Both the preview and the print job use the same self-contained SVG sheets.
 // CSS supplies the physical size. Paper coordinates are independent of display zoom.
 (() => {
   'use strict';
@@ -1149,7 +1465,19 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   const measure=document.createElement('canvas').getContext('2d');
   const family='"Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
 
-  function estimateSheet({input:i,quote:q,title},w,h,day){
+  // Keep the standard 7 rows on one page and allow up to 9 two-line
+  // rows per sheet. Distribute rows to avoid an almost empty final sheet.
+  function estimateSheets(order,w,h,day){
+    const n=order.quote.rows.length;
+    const count=Math.max(1,Math.ceil(n/9));
+    return Array.from({length:count},(_,index)=>{
+      const start=Math.ceil(index*n/count), end=Math.ceil((index+1)*n/count);
+      return estimateSheet(order,w,h,day,start,end,index+1,count);
+    });
+  }
+
+  function estimateSheet({input:i,quote:q,title},w,h,day,start,end,page,pageCount){
+    const last=page===pageCount, rows=q.rows.slice(start,end);
     const ink='#162f3b',green='#006454',muted='#415967';
     const ns='http://www.w3.org/2000/svg';
     const svg=document.createElementNS(ns,'svg');
@@ -1163,6 +1491,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     function text(x,y,value,size=3.35,anchor='start',weight=400,color=ink,limit=0){
       const t=el('text',{x,y,fill:color,'font-size':size,'font-weight':weight,'text-anchor':anchor,'dominant-baseline':'central'});
       t.textContent=value;
+      t.setAttribute('xml:space','preserve');
       if(limit){
         measure.font=weight+' 100px '+family;
         if(measure.measureText(String(value)).width*size/100>limit){
@@ -1171,6 +1500,25 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
         }
       }
     }
+    function cell(x,y,value,limit,weight=400){
+      // Never parse part names or dimensions as markup. At 20 / 32
+      // Japanese characters, two lines fit without reducing the type size.
+      const size=3.12;
+      measure.font=weight+' 100px '+family;
+      const width=s=>measure.measureText(s).width*size/100;
+      if(width(value)<=limit){
+        text(x,y,value,size,'start',weight,ink,limit);
+        return;
+      }
+      const chars=typeof Intl.Segmenter==='function'
+        ? Array.from(new Intl.Segmenter('ja').segment(value),s=>s.segment)
+        : Array.from(value);
+      const half=width(value)/2;
+      let at=1;
+      while(at<chars.length-1 && width(chars.slice(0,at).join(''))<half)at++;
+      text(x,y-1.77,chars.slice(0,at).join(''),size,'start',weight,ink,limit);
+      text(x,y+1.77,chars.slice(at).join(''),size,'start',weight,ink,limit);
+    }
     const line=(x,y,xx,yy,stroke='#a5b7bb',width=.2)=>el('line',{x1:x,y1:y,x2:xx,y2:yy,stroke,'stroke-width':width});
     const box=(x,y,width,height,fill,stroke='none')=>el('rect',{x,y,width,height,fill,stroke,'stroke-width':.25});
     box(0,0,297,210,'#fff');
@@ -1178,56 +1526,72 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     box(15,16,1.7,12,green);
     text(21,22,'概算見積書',7,'start',700);
     text(71,22,'社内試算用',3.65,'start',700,green);
+    if(pageCount>1)text(148.5,22,'見積　'+page+' / '+pageCount,3.6,'middle',600,muted);
     text(282,18.5,'有限会社丹内建機サービス',4,'end',600);
     text(282,26,'試算日　'+day.replace(/-/g,'/'),3.25,'end',400,muted);
     line(15,33,282,33,green,.45);
     text(15,41,title,4.6,'start',700,ink,175);
     text(15,50,'羽根外径 φ'+num(i.diameter)+'　本体長さ '+num(i.length)+'　攪拌・共回り羽根厚 '+i.wingThickness+'　掘削羽根厚 '+i.cutterThickness+'　（mm）',3.5,'start',400,muted,170);
     text(15,59,'製作台数　'+i.quantity+' 台',3.8,'start',700);
-    text(196,42,'概算合計（税込）',3.6,'start',600,green);
-    text(281,55,yen(q.totalWithTax),8,'end',700,green,85);
+    const shaft=i.shaftIncluded===false?'主軸は材料費の対象外':'主軸パイプ肉厚　'+num(i.shaftThickness??20)+' mm';
+    text(65,59,shaft,3.8,'start',700,ink,120);
+    if(last){
+      text(196,42,'概算合計（税込）',3.6,'start',600,green);
+      text(281,55,yen(q.totalWithTax),8,'end',700,green,85);
+    }else{
+      text(281,42,'材料明細　'+(start+1)+'〜'+end+'行目（全'+q.rows.length+'行）',4,'end',700,green);
+      text(281,55,'見積内訳と合計は最終ページに記載',3.35,'end',400,muted);
+    }
     line(15,67,282,67);
     text(15,75,'材料明細　／　1台分',4.1,'start',700);
-    text(186,75,'見積内訳　／　'+i.quantity+'台分',4.1,'start',700);
-    box(15,81,163,9,'#e5f1ee');
-    for(const [x,label,a] of [[18,'部品名','start'],[55,'素材寸法（mm）','start'],[117,'点数','end'],[143,'質量（kg）','end'],[175,'仕入額','end']])
+    const [sx,cx,mx,px]=last?[55,117,143,175]:[90,216,246,279];
+    const right=px+3;
+    box(15,81,right-15,9,'#e5f1ee');
+    for(const [x,label,a] of [[18,'部品名','start'],[sx,'寸法（mm）・仕様','start'],[cx,'点数','end'],[mx,'質量（kg）','end'],[px,'仕入額','end']])
       text(x,85.5,label,3.15,a,600,green);
-    line(15,90,178,90,green);
-    q.rows.forEach((row,j)=>{
-      const y=95+j*10;
-      text(18,y,row.name,3.35,'start',500,ink,35);
-      text(55,y,row.spec,3.25,'start',400,ink,52);
-      text(117,y,row.count,3.3,'end');
-      text(143,y,row.kg.toFixed(3),3.35,'end');
-      text(175,y,yen(row.yen),3.35,'end',500,ink,30);
-      line(15,y+5,178,y+5);
+    line(15,90,right,90,green);
+    const step=Math.min(10,(last?72:81)/Math.max(rows.length,1));
+    if(!rows.length)text(18,99,'材料の登録はありません。',3.45,'start',500,muted);
+    rows.forEach((row,j)=>{
+      const y=90+(j+.5)*step;
+      cell(18,y,row.name,sx-21,500);
+      cell(sx,y,row.spec,cx-sx-14);
+      text(cx,y,row.count,3.25,'end',400,ink,12);
+      text(mx,y,row.kg===0?'—':row.kg.toFixed(3),3.25,'end',400,ink,mx-cx-3);
+      text(px,y,yen(row.yen),3.25,'end',500,ink,px-mx-3);
+      line(15,y+step/2,right,y+step/2);
     });
-    text(18,166,'1台あたり計',3.55,'start',700);
-    text(143,166,q.mass.toFixed(3),3.55,'end',700);
-    text(175,166,yen(q.purchase),3.55,'end',700,ink,30);
-    line(15,172,178,172,green,.35);
-    const item=(y,label,amount,strong=false)=>{
-      text(188,y,label,3.6,'start',strong?700:500);
-      text(280,y,yen(amount),3.7,'end',strong?700:500,ink,49);
-    };
-    line(186,81,282,81,green,.35);
-    item(87,'材料費',q.materialCost,true);
-    text(188,94,yen(q.purchase)+' × '+i.quantity+'台 × 掛け率 '+num(i.markup),3.05,'start',400,muted,90);
-    line(186,100,282,100);
-    item(106,'工賃',q.laborCost,true);
-    text(188,113,i.workers+'人 × '+num(i.days)+'日 × '+yen(i.labor)+' × '+i.quantity+'台',3.05,'start',400,muted,90);
-    line(186,119,282,119);
-    item(125,'諸経費（一式）',i.misc);
-    line(186,131,282,131);
-    item(137,'税抜小計',q.subtotal,true);
-    item(148,'消費税（10%）',q.taxAmount);
-    line(186,155,282,155,green,.35);
-    text(188,163.5,'税込合計',4,'start',700,green);
-    text(280,163.5,yen(q.totalWithTax),5.2,'end',700,green,60);
-    line(186,172,282,172,green,.35);
-    text(15,179,'試算条件',3.35,'start',700,green);
-    text(36,179,'鋼材 '+yen(i.price)+'/kg　密度 7.85 g/cm³　主軸肉厚は20 mmと仮定。各部品の仕入額は丸め前の質量から計算し、円単位で四捨五入。',3.05,'start',400,ink,245);
-    text(36,186,'穴や曲面の加工減、刃先、上部継手、ボルト、溶接材、端材は含みません。諸経費は案件に1回加算し、消費税は1円未満を切り捨てます。',3.05,'start',400,ink,245);
+    if(last){
+      text(186,75,'見積内訳　／　'+i.quantity+'台分',4.1,'start',700);
+      text(18,167,'1台あたり計',3.55,'start',700);
+      text(mx,167,q.mass.toFixed(3),3.55,'end',700,ink,30);
+      text(px,167,yen(q.purchase),3.55,'end',700,ink,29);
+      line(15,172,178,172,green,.35);
+      const item=(y,label,amount,strong=false)=>{
+        text(188,y,label,3.6,'start',strong?700:500);
+        text(280,y,yen(amount),3.7,'end',strong?700:500,ink,49);
+      };
+      line(186,81,282,81,green,.35);
+      item(87,'材料費',q.materialCost,true);
+      text(188,94,yen(q.purchase)+' × '+i.quantity+'台 × 掛け率 '+num(i.markup),3.05,'start',400,muted,90);
+      line(186,100,282,100);
+      item(106,'工賃',q.laborCost,true);
+      text(188,113,i.workers+'人 × '+num(i.days)+'日 × '+yen(i.labor)+' × '+i.quantity+'台',3.05,'start',400,muted,90);
+      line(186,119,282,119);
+      item(125,'諸経費（一式）',i.misc);
+      line(186,131,282,131);
+      item(137,'税抜小計',q.subtotal,true);
+      item(148,'消費税（10%）',q.taxAmount);
+      line(186,155,282,155,green,.35);
+      text(188,163.5,'税込合計',4,'start',700,green);
+      text(280,163.5,yen(q.totalWithTax),5.2,'end',700,green,60);
+      line(186,172,282,172,green,.35);
+    }else{
+      text(282,175,'次のページへ続く',3.15,'end',600,green);
+    }
+    text(15,180,'試算条件',3.35,'start',700,green);
+    text(36,180,'鋼材 '+yen(i.price)+'/kg　密度 7.85 g/cm³　仕入額は部品ごとに1台分を表示。「—」は質量が未入力のため合計質量に含みません。',3.05,'start',400,ink,245);
+    text(36,187,'部品の追加・削除は材料明細で確認してください。図面の形状には反映されません。諸経費は案件に1回加算し、消費税は1円未満を切り捨てます。',3.05,'start',400,ink,245);
     text(15,194,'参考試算です。正式な見積書の発行・発注・製作には使用できません。',3.3,'start',600);
     text(282,194,'金額単位　円',3.1,'end',400,muted);
     return svg;
@@ -1251,7 +1615,9 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
         result=globalThis.CadPaper.render({...globalThis.CadPaper.defaults(),paper:paper.value,orient:'landscape',scale:scale.value,title:order.title,date:day});
         sheets.push(['図面　S=1/'+result.d,result.svg]);
       }
-      if(estimate)sheets.push(['概算見積書　社内試算用',estimateSheet(order,w,h,day)]);
+      if(estimate){
+        for(const svg of estimateSheets(order,w,h,day))sheets.push(['概算見積書　社内試算用',svg]);
+      }
       for(const [index,[name,svg]] of sheets.entries()){
         const fig=document.createElement('figure'),label=document.createElement('figcaption');
         label.textContent=(index+1)+' / '+sheets.length+'　'+name;
