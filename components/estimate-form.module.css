@@ -533,3 +533,31 @@
     animation: none;
   }
 }
+
+.officeDraft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  margin-bottom: 1rem;
+  padding: 0.9rem 1rem;
+  background: #081b2b;
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+.officeDraft div { flex: 1 1 24rem; }
+.officeDraft small { display: block; color: #bfdae8; }
+.officeDraft strong { color: #3dffb5; }
+.officeDraft strong[data-warning="true"] { color: #ffdc87; }
+.officeDraft a { color: #7ec8ff; }
+.officeDraft button {
+  padding: 0.55rem 0.75rem;
+  background: #113d45;
+  color: #e8f4f8;
+  border: 1px solid #61c6b3;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.officeDraft button:disabled { opacity: 0.65; cursor: default; }

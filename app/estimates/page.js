@@ -88,13 +88,14 @@ export default async function EstimatesPage({ searchParams }) {
         </Link>
         <a
           className={styles.secondaryLink}
-          href="/estimate/head.html"
+          href="/office"
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="改良ヘッドの作例を試す（別タブで開きます）"
+          aria-label="改良ヘッド・CAD（社内クラウド、別タブで開きます）"
         >
-          改良ヘッドの作例 ↗
+          改良ヘッド・CAD ↗
         </a>
+        {!skip && <a className={styles.secondaryLink} href="/office?list=1">クラウドの下書き</a>}
         {!skip && <a className={styles.secondaryLink} href="/hagaki">はがき日和</a>}
         {!skip && <a className={styles.secondaryLink} href="#inquiries">修理相談へ</a>}
         <a className={styles.secondaryLink} href="#archive">過去の見積もりへ</a>

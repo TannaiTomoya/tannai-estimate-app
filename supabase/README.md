@@ -16,14 +16,21 @@
 | `0009_repair_inquiry_estimates.sql` | 修理相談と見積の関連付け | **必須**（相談から見積作成） |
 | `0010_estimate_mail.sql` | 見積書メール送信履歴 | **必須**（メール送信） |
 | `0011_customer_honorific.sql` | 宛名敬称 `customer_honorific` ＋ `save_estimate()` 差し替え | 任意。適用前は `customer_name` に敬称込みで保存。適用時に分離する |
+| `20261220063153_hagaki_workspaces.sql` | はがき作業内容の保存 | はがき機能を使う場合は必須 |
+| `20261221060625_office_cad_drafts.sql` | 通常見積・改良ヘッド・CAD の社内下書きと本人用 RLS | 社内クラウド保存を使う場合は必須 |
 
 ## 新しい Supabase プロジェクトに構築する場合
 
-1. `0001` → `0002` → `0003` → `0004` → `0005` → `0006` → `0007` → `0008` → `0009` → `0010` → `0011` を順に実行
+1. `0001` → `0002` → `0003` → `0004` → `0005` → `0006` → `0007` → `0008` → `0009` → `0010` → `0011` を順に実行し、続いて上表のタイムスタンプ付き SQL を古い順に実行
 2. Authentication → Users で `admin@tannai-estimate.local` を作成（`docs/supabase-changes.md` 参照）
 3. `.env.local` / Vercel に環境変数を設定（`docs/env-setup.md` 参照）
 
 ## スキーマを変更するとき
 
-- 直接ダッシュボードで列を足さず、`000N_*.sql` を追加してから実行する
+- Supabase CLI の `supabase migration new 名前` で SQL ファイルを作り、変更を記録してから適用する
 - `docs/database.md` も同時に更新する
+
+## 社内クラウド下書きの確認
+
+同じ管理者アカウントを両端末で利用する。公開作例の下書きは自動でアップロードされない。
+`node --test lib/office-db.test.js lib/office-api.test.js` はローカルの一時 DB とテスト用データだけを使い、本人の権限、競合時の扱い、API の入力と保存対象を確認する。

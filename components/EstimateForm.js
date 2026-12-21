@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   MARKUP_RATE_OPTIONS,
   PRICING_MODE_SHORT,
@@ -36,6 +36,7 @@ import {
   stripCustomerHonorific,
 } from "@/lib/company";
 import MoneyField from "./MoneyField";
+import OfficeEstimateDraft from "./OfficeEstimateDraft";
 import styles from "./estimate-form.module.css";
 
 /** 端末のローカル日付で YYYY-MM-DD（UTC 基準だと 21 時以降に前日になるため） */
@@ -137,6 +138,7 @@ function mapInitial(initial, validDays, defaultStaff, fromInquiry) {
 }
 
 export default function EstimateForm({
+  draftId = null,
   initialEstimate = null,
   inquiryKey = null,
   authSkipped = false,
@@ -146,6 +148,13 @@ export default function EstimateForm({
   const [form, setForm] = useState(() =>
     mapInitial(initialEstimate, validDays, defaultStaff, Boolean(inquiryKey)),
   );
+  // Never autosave changes to an issued estimate or an inquiry.
+  const withDraft = !authSkipped && !initialEstimate && !inquiryKey;
+  const [ready, setReady] = useState(!withDraft || !draftId);
+  const restore = useCallback((data) => {
+    setForm(data);
+    setReady(true);
+  }, []);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   // 内容が変わると form は新しいオブジェクトになる。確認はその時点の入力だけに有効。
@@ -228,6 +237,7 @@ export default function EstimateForm({
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (!ready) return;
     if (money.hasError) {
       setError(
         "金額欄に小数点や数字以外が入っています。赤く表示された欄を直してから保存してください。",
@@ -288,6 +298,8 @@ export default function EstimateForm({
 
   return (
     <form className={styles.page} onSubmit={handleSubmit}>
+      {withDraft && <OfficeEstimateDraft draftId={draftId} form={form} restore={restore} />}
+      {ready && <>
       {authSkipped ? (
         <p className={styles.banner}>
           開発用スキップ中です。保存には通常ログインが必要です。
@@ -959,6 +971,7 @@ export default function EstimateForm({
           </button>
         </div>
       </section>
+      </>}
     </form>
   );
 }

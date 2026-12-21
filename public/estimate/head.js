@@ -1274,6 +1274,8 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   const draftNames=[...fields,'shaftThickness'];
   const codec=estimateFormat(bom,draftNames);
   const storageKey='tannai.head.estimates.v1';
+  const office=document.documentElement.dataset.office==='head';
+  let sync=null;
   const site=location.hostname==='tannai-estimate-app.vercel.app'||location.pathname.endsWith('/estimate/head.html')?'app':'cad';
   const time=stamp=>new Date(stamp).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const localProblem='自動保存できません。「見積を保存」でファイルを残してください。';
@@ -1424,6 +1426,10 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       data=codec.unpack(text);
     }catch{message('見積ファイルを開けません。現在の入力はそのままです。');return;}
     if(!canReplace())return;
+    if(office){
+      if(!sync.allowReplace())return;
+      sync.detach();
+    }
     active=null;applyDraft(data);update();
     message('見積ファイルを開きました。'+(current?'':'入力途中の欄があります。'));
   };
@@ -1680,13 +1686,17 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       show('difference',top?'寸法・台数を確認':issue?'材料明細を確認':'単価・工賃を確認');
       $('openCad').removeAttribute('href');
     }
-    if(persist)autosave();
+    if(persist){
+      if(office)sync.changed();
+      else autosave();
+    }
     if(isPublic&&current&&active&&!unsaved){
       const link=$('openCad');
       link.setAttribute('href',link.getAttribute('href')+'&back='+site+'.'+active.id);
     }
     for(const id of ['print','dxf','saveCad'])$(id).disabled=!current;
-    $('openCad').hidden=!current||!isPublic;
+    $('openCad').hidden=!current||(!isPublic&&!office);
+    if(office&&current)$('openCad').href='/office/cad';
     const tooLong=current&&bom.encode(input).split('~')[1].length>1350;
     problem('shareError',tooLong?'明細が問い合わせの文字数上限を超えました。部品名や規格を短くするか、印刷・PDF保存をご利用ください。':'');
     $('inquire').disabled=!current||!$('linkError').hidden||!!tooLong;
@@ -1699,7 +1709,10 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   $('jump').onclick=()=>$('rates').scrollIntoView({block:'start',behavior:'smooth'});
   $('goTotals').onclick=()=>$('result').scrollIntoView({block:'center',behavior:'smooth'});
   $('reset').onclick=()=>{
-    if(!archive())return;
+    if(office){
+      if(!sync.allowReplace())return;
+      sync.detach();
+    }else if(!archive())return;
     clearEdits();shaft.value=shaft.defaultValue;
     if(location.hash.startsWith('#head'))history.replaceState(history.state,'',location.pathname+location.search);
     problem('linkError');
@@ -1758,6 +1771,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     }
   }
   $('inquire').onclick=()=>{
+    if(office)return;
     update(false);
     if($('inquire').disabled)return;
     const hash=bom.encode(current.input);
@@ -1769,7 +1783,40 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     window.addEventListener('hashchange',()=>{if(canReplace())start();});
     window.addEventListener('pageshow',()=>update(false));
   }
-  start();
+  if(office){
+    for(const id of draftNames)$(id).autocomplete='off';
+    update(false);
+    sync=globalThis.OfficeSync.mount({
+      kind:'head',
+      capture(){
+        const doc=capture();
+        const data=codec.unpack(doc);
+        return {title:describe(data).slice(0,100),data:JSON.parse(doc)};
+      },
+      apply(item){
+        applyDraft(codec.unpack(JSON.stringify(item.data)));
+        update(false);
+      },
+    });
+    $('openCad').onclick=async event=>{
+      event.preventDefault();
+      if(!current||sync.loading)return;
+      // Open while the click still grants a new window. Send no price or contact data.
+      const tab=window.open('about:blank','_blank');
+      if(tab)tab.opener=null;
+      const saved=await sync.flush();
+      if(!saved||!current){
+        tab?.close();message('見積をクラウドに保存してから開いてください。');return;
+      }
+      const url='/office/cad?estimate='+saved.id+'#head='+bom.cadKey(current.input);
+      if(tab&&!tab.closed)tab.location.replace(url);
+      else {
+        // Standalone HTML has no Next router. Use this tab if the pop-up was blocked.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign(url);
+      }
+    };
+  }else start();
 })();
 
 // Independent paper-space renderer. 1 SVG unit = 1 mm, irrespective of zoom or screen DPI.

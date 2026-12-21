@@ -17,7 +17,10 @@ export const metadata = {
 export default async function NewEstimatePage({ searchParams }) {
   const skip = isAuthSkipEnabled();
   const company = getCompany();
-  const { inquiry } = await searchParams;
+  const { inquiry, draft } = await searchParams;
+  const draftId = !skip && inquiry === undefined && draft !== undefined ? draft : null;
+  if (draftId !== null && (typeof draftId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draftId))) notFound();
   let item = null;
   let history;
   if (inquiry !== undefined) {
@@ -35,24 +38,27 @@ export default async function NewEstimatePage({ searchParams }) {
     <main>
       <div className={styles.page}>
         <div className={`${styles.topNav} ${styles.newEstimateNav}`}>
-          <Link href={item ? "/estimates#inquiries" : "/estimates"}>← 一覧へ</Link>
+          {item ? <Link href="/estimates#inquiries">← 一覧へ</Link> : (
+            // eslint-disable-next-line @next/next/no-html-link-for-pages -- Trigger beforeunload for unsaved changes.
+            <a href="/estimates">← 一覧へ</a>
+          )}
           <h1>{item ? "修理相談から見積書を作成" : "新規見積もり作成"}</h1>
           <a
             className={styles.headExample}
-            href="/estimate/head.html"
+            href={skip ? "/estimate/head.html" : "/office"}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="改良ヘッドの作例を試す（別タブで開きます）"
-            title="入力中の見積もりを残して、別タブで作例を開きます"
+            title="入力中の見積もりを残して、別タブで開きます"
           >
-            改良ヘッドの作例を試す <span aria-hidden="true">↗</span>
+            {skip ? "改良ヘッドの作例を試す" : "改良ヘッド・CAD（社内）"} <span aria-hidden="true">↗</span>
           </a>
         </div>
         <InquiryReference item={item} />
         {item && <DeliveryHistory history={history} />}
       </div>
       <EstimateForm
-        key={item?.request_key ?? "new"}
+        key={item?.request_key ?? draftId ?? "new"}
+        draftId={draftId?.toLowerCase()}
         initialEstimate={item ? initialFromInquiry(item) : null}
         inquiryKey={item?.request_key ?? null}
         authSkipped={skip}

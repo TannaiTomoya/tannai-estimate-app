@@ -48,7 +48,8 @@ export async function updateSession(request) {
     pathname.includes(".");
 
   if (!user && !isPublicPage && !isPublicAsset) {
-    if (pathname === "/api/hagaki" || pathname.startsWith("/api/hagaki/")) {
+    if (pathname === "/api/hagaki" || pathname.startsWith("/api/hagaki/") ||
+        pathname === "/api/office-drafts" || pathname.startsWith("/api/office-drafts/")) {
       return NextResponse.json({ error: "unauthorized" }, {
         status: 401,
         headers: { "Cache-Control": "private, no-store" },
