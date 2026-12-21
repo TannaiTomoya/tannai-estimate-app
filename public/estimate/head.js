@@ -562,6 +562,201 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     AXIS:['#bf3030',.88], DIM:['#164ad2',1]
   };
   const state={model:null,scale:1,zoom:1,x:0,y:0,w:1,h:1,frozen:false};
+  // Measure in the original millimetre coordinates. Only the pick tolerance
+  // and the size of the red marks are specified in screen pixels.
+  function snapIndex(entities) {
+    const nodes=[];
+    function add(x,y,kind,span=Infinity){
+      if(Number.isFinite(x)&&Number.isFinite(y))nodes.push({x,y,kind,span});
+    }
+    for(const e of entities){
+      if(e.layer==='NOTE'||e.layer==='AXIS')continue;
+      if(e.type==='line'){
+        const dx=e.x2-e.x1,dy=e.y2-e.y1;
+        if(e.layer==='DIM'){
+          // Do not pull the cursor onto arrow wings or sloping leaders.
+          if(dx&&dy)continue;
+          add(e.x1,e.y1,'寸法端');add(e.x2,e.y2,'寸法端');
+        }else{
+          add(e.x1,e.y1,'端点');add(e.x2,e.y2,'端点');
+          add(e.x1+dx/2,e.y1+dy/2,'中点',Math.hypot(dx,dy));
+        }
+      }else if(e.type==='arc'||e.type==='circle'){
+        const arc=e.type==='arc',sweep=((e.end-e.start)%360+360)%360;
+        const at=(a,kind)=>add(e.x+e.r*Math.cos(a*rad),e.y+e.r*Math.sin(a*rad),kind);
+        if(arc){at(e.start,'端点');at(e.end,'端点');}
+        else add(e.x,e.y,'中心');
+        for(const a of [0,90,180,270]){
+          if(!arc||((a-e.start)%360+360)%360<=sweep)at(a,arc?'円弧':'円周');
+        }
+      }else if(e.type==='point')add(e.x,e.y,'点');
+    }
+    nodes.sort((a,b)=>a.x-b.x);
+    return (p,k,radius)=>{
+      let lo=0,hi=nodes.length;
+      const range=radius/k;
+      while(lo<hi){
+        const i=(lo+hi)>>>1;
+        if(nodes[i].x<p.x-range)lo=i+1;else hi=i;
+      }
+      let best=null,score=Infinity;
+      for(let i=lo;i<nodes.length&&nodes[i].x<=p.x+range;i++){
+        const n=nodes[i];
+        if(n.span*k<10||Math.abs(n.y-p.y)>range)continue;
+        const d=Math.hypot(n.x-p.x,n.y-p.y)*k;
+        if(d>radius)continue;
+        const s=d+(n.kind==='寸法端'?2:n.kind==='中点'?0.6:0);
+        if(s<score){best=n;score=s;}
+      }
+      return best;
+    };
+  }
+
+  function createRuler(){
+    const button=get('measure');
+    const red='#d41321';
+    let active=false,first=null,last=null,hover=null,press=null,find=null;
+    let panel,value,badge,help,guides;
+    function mount(){
+      guides=el('g',{id:'measure-guides','pointer-events':'none','aria-hidden':true});
+      panel=document.createElement('div');
+      panel.id='measure-readout';
+      panel.setAttribute('role','status');
+      panel.setAttribute('aria-atomic','true');
+      value=document.createElement('strong');
+      badge=document.createElement('span');
+      help=document.createElement('div');
+      panel.append(value,badge,help);
+      stage.append(panel);
+      const style=document.createElement('style');
+      style.textContent=`
+        #measure-readout{position:absolute;z-index:2;left:8px;top:8px;max-width:calc(100% - 16px);
+          box-sizing:border-box;padding:6px 10px;pointer-events:none;user-select:none;
+          color:#293844;background:rgba(255,255,255,.96);border:1px solid #d7dfe2;
+          border-left:4px solid #d41321;border-radius:5px;box-shadow:0 2px 7px #15273519;
+          font:600 12px/1.5 -apple-system,BlinkMacSystemFont,"Yu Gothic",sans-serif;
+          font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+        #measure-readout strong{font-size:18px;color:#a90d18;vertical-align:middle}
+        #measure-readout span{display:inline-block;padding:1px 5px;margin-left:7px;
+          color:#9e101a;background:#ffebec;font-size:12px;vertical-align:middle;border-radius:3px}
+        #measure-readout span:empty{display:none}
+        @media(max-width:600px){
+          #measure-readout{top:4px;left:4px;max-width:calc(100% - 8px);padding:3px 6px;font-size:11px}
+          #measure-readout strong{font-size:15px}
+          #measure-readout span{font-size:11px}
+          #measure-readout.compact div{display:none}
+        }
+        @media print{#measure-guides,#measure-readout{display:none!important}}
+      `;
+      document.head.append(style);
+    }
+    function locate(ev){
+      const p=point(ev.clientX,ev.clientY);
+      if(ev.shiftKey)return p;
+      if(!find){
+        const cad=globalThis.CadClassic;
+        find=snapIndex(state.model.entities.filter(e=>
+          (!cad||cad.levelVisible(e))&&(e.layer!=='DIM'||pressed('dim'))));
+      }
+      return find(p,scale(),ev.pointerType==='touch'?18:11)||p;
+    }
+    function mark(p,k){
+      const r=5/k,attrs={fill:'none',stroke:red,'stroke-width':2/k};
+      if(p.kind)el('rect',{...attrs,x:p.x-r,y:-p.y-r,width:2*r,height:2*r},guides);
+      else el('circle',{...attrs,cx:p.x,cy:-p.y,r:r*.7},guides);
+    }
+    function arrows(a,b,d,k){
+      const line={x1:a.x,y1:-a.y,x2:b.x,y2:-b.y,'vector-effect':'non-scaling-stroke'};
+      el('line',{...line,stroke:'#fff','stroke-width':4},guides);
+      el('line',{...line,stroke:red,'stroke-width':2.2},guides);
+      const angle=Math.atan2(a.y-b.y,b.x-a.x)/rad;
+      // For a very short gap the triangles fit outside the two points.
+      const flip=d*k<28?180:0;
+      function tip(p,rotation){
+        el('polygon',{points:'0,0 13,-4.5 10,0 13,4.5',fill:red,
+          transform:'translate('+p.x+' '+(-p.y)+') rotate('+(rotation+flip)+') scale('+(1/k)+')'},guides);
+      }
+      tip(a,angle);tip(b,angle+180);
+    }
+    const label=n=>String(+n.toFixed(3));
+    function show(node,text){if(node.textContent!==text)node.textContent=text;}
+    function paint(){
+      if(!active||!state.model)return;
+      if(!panel)mount();
+      panel.hidden=false;
+      guides.replaceChildren();
+      // A second finger turns the gesture into a pinch. Preserve the
+      // completed distance until a new single-point pick is committed.
+      const restarting=last&&press;
+      const a=restarting?press.start:first||press?.start,b=restarting?hover:last||hover;
+      const k=scale(),d=a&&b?Math.hypot(b.x-a.x,b.y-a.y):0;
+      if(d>1e-7)arrows(a,b,d,k);
+      if(a)mark(a,k);
+      if(b&&(d>1e-7||(!a&&b.kind)))mark(b,k);
+      if(last&&!press&&hover?.kind&&hover!==last&&hover!==first)mark(hover,k);
+      const src=globalThis.CadSource?.current;
+      const hint=src?.image&&!src.calibrated?'　下絵は「実寸」で倍率を確認':'';
+      panel.classList.toggle('compact',!!a&&!hint);
+      const title=d>1e-7?'距離 '+label(d)+' mm':a?'終点を指定':'始点を指定';
+      const target=b||a;
+      const kind=target?.kind||'任意点';
+      show(value,title);
+      show(badge,last&&!press?'確定':target?kind:'自動吸着');
+      show(help,(last&&!press?'次の始点を指定して再測定':a?'終点でクリックまたは離す':'2点をクリック または ドラッグ')+hint);
+      if(api.report)api.report(d>1e-7?
+        title+'　DX '+label(b.x-a.x)+'　DY '+label(b.y-a.y)+'　角度 '+label(Math.atan2(b.y-a.y,b.x-a.x)/rad)+'°':
+        title+'　端点に自動吸着　Shiftで一時解除');
+    }
+    function enable(on){
+      active=on;
+      first=last=hover=press=find=null;
+      if(button){
+        button.setAttribute('aria-pressed',String(active));
+        button.disabled=!state.model;
+      }
+      if(panel){panel.hidden=true;guides.replaceChildren();}
+      paint();
+    }
+    function pick(p){
+      if(!first||last){first=p;last=null;}
+      else if(Math.hypot(first.x-p.x,first.y-p.y)>1e-7)last=p;
+      press=hover=null;
+      paint();
+    }
+    const api={
+      get active(){return active;},
+      get pending(){return !!(first&&!last||press);},
+      enable,pick,paint,
+      reset(){enable(active);},
+      down(ev){
+        press={id:ev.pointerId,x:ev.clientX,y:ev.clientY,start:locate(ev)};
+        hover=press.start;
+        paint();
+      },
+      move(ev){
+        if(press&&press.id!==ev.pointerId)return;
+        hover=locate(ev);
+        paint();
+      },
+      up(ev){
+        if(!press||press.id!==ev.pointerId)return;
+        const dragged=Math.hypot(ev.clientX-press.x,ev.clientY-press.y)>=(ev.pointerType==='touch'?8:4);
+        if(last)first=last=null;
+        if(!first&&dragged)first=press.start;
+        pick(dragged?locate(ev):press.start);
+      },
+      interrupt(){press=hover=null;paint();},
+      leave(){if(!press){hover=null;paint();}}
+    };
+    if(button){
+      button.addEventListener('click',()=>enable(!active));
+      window.addEventListener('keydown',ev=>{
+        if(active&&ev.key==='Escape'&&!ev.isComposing&&!document.querySelector('dialog[open]'))enable(false);
+      });
+    }
+    return api;
+  }
+  const ruler=createRuler();
   const circlePath=(x,y,r)=>'M '+(x+r)+' '+(-y)+' a '+r+' '+r+' 0 1 0 '+(-2*r)+' 0 a '+r+' '+r+' 0 1 0 '+(2*r)+' 0 Z ';
   function metalFill(s) {
     const w=s.width,h=s.height??w,r=s.corner||0;
@@ -656,6 +851,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     get('in').disabled=!v.model||v.zoom>=128;
     get('out').disabled=!v.model||v.zoom<=.25;
     get('fit').disabled=!v.model;
+    ruler.paint();
   }
   function measure(reset) {
     const vp=board.getBoundingClientRect();
@@ -684,6 +880,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     const preserve=!!(keepView&&state.model&&model);
     state.model=model;
     render(model);
+    ruler.reset();
     if(preserve) {state.frozen=true;return;}
     readout(0,0);
     fit();
@@ -725,17 +922,19 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     if(id==='grid'){update();return;}
     const g=content.querySelector('[data-layer="'+id.toUpperCase()+'"]');
     if(g)g.setAttribute('display',next?'inline':'none');
+    if(id==='dim')ruler.reset();
     if(!classic()&&state.zoom===1)fit();
   });
   get('fit').addEventListener('click',fit);
   get('in').addEventListener('click',()=>zoom(1.25));
   get('out').addEventListener('click',()=>zoom(.8));
-  board.addEventListener('dblclick',()=>{if(!classic())fit();});
+  board.addEventListener('dblclick',()=>{if(!classic()&&!ruler.active)fit();});
   board.addEventListener('wheel',ev=>{
     if (!state.model)return;
     ev.preventDefault();
     const delta=ev.deltaY*(ev.deltaMode===1?16:ev.deltaMode===2?state.h:1);
     zoom(Math.exp(-Math.max(-180,Math.min(180,delta))*(ev.ctrlKey?.008:.0024)),...relative(ev.clientX,ev.clientY));
+    if(ruler.active&&!panning)ruler.move(ev);
     position(ev.clientX,ev.clientY);
   },{passive:false});
   board.style.touchAction='none';
@@ -745,7 +944,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   let space=false, blockClick=false, panning=false;
   const idleCursor=()=>{board.style.cursor=space?'grab':'crosshair';};
   window.addEventListener('keydown',ev=>{
-    if(!classic()||ev.code!=='Space'||ev.altKey||ev.metaKey||ev.ctrlKey)return;
+    if((!classic()&&!ruler.active)||ev.code!=='Space'||ev.altKey||ev.metaKey||ev.ctrlKey)return;
     if(ev.target.closest?.('input,textarea,select,[contenteditable],dialog'))return;
     if(ev.target.closest?.('button')&&!board.matches(':hover'))return;
     ev.preventDefault();
@@ -757,6 +956,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   });
   window.addEventListener('blur',()=>{
     space=false;panning=false;pointers.clear();idleCursor();
+    if(ruler.active)ruler.interrupt();
   });
   const between=()=>{
     const [a,b]=pointers.values();
@@ -765,7 +965,19 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   board.addEventListener('pointerdown',ev=>{
     if(!state.model||ev.button>1||pointers.size>=2)return;
     if(!pointers.size)blockClick=false;
-    const pan=!classic()||space||ev.button===1||pointers.size>0;
+    const pan=(!classic()&&!ruler.active)||space||ev.button===1||pointers.size>0;
+    if(ruler.active){
+      if(ev.ctrlKey&&ev.button===0&&ev.pointerType==='mouse')return;
+      if(!pan){
+        pointers.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+        board.setPointerCapture(ev.pointerId);
+        blockClick=true;
+        ev.preventDefault();
+        ruler.down(ev);
+        return;
+      }
+      ruler.interrupt();
+    }
     if(!pan&&ev.pointerType!=='touch')return;
     pointers.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
     if(!pan)return;
@@ -776,7 +988,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     board.style.cursor='grabbing';
   },true);
   board.addEventListener('click',ev=>{
-    if(classic()&&blockClick){ev.preventDefault();ev.stopImmediatePropagation();blockClick=false;}
+    if((classic()&&blockClick)||ruler.active){ev.preventDefault();ev.stopImmediatePropagation();blockClick=false;}
   },true);
   board.addEventListener('pointermove',ev=>{
     if(!state.model)return;
@@ -788,17 +1000,23 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       state.y+=(old.y-now.y)/k;
       if(old.d>1 && now.d>1)zoom(now.d/old.d,...relative(now.x,now.y));
       else update();
-    }
+    }else if(ruler.active&&!panning)ruler.move(ev);
     position(ev.clientX,ev.clientY);
   });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) board.addEventListener(type,ev=>{
-    pointers.delete(ev.pointerId);
+    if(!pointers.delete(ev.pointerId))return;
+    if(ruler.active&&!panning){
+      if(type==='pointerup')ruler.up(ev);
+      else ruler.interrupt();
+    }
     if(!pointers.size){panning=false;idleCursor();}
   });
-  board.addEventListener('pointerleave',()=>{if(!pointers.size)readout(0,0);});
+  board.addEventListener('pointerleave',()=>{
+    if(!pointers.size){readout(0,0);if(ruler.active)ruler.leave();}
+  });
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>measure(false)).observe(board);
   else window.addEventListener('resize',()=>measure(false));
-  globalThis.CadPreview={draw,setModel,fit,point,scale,zoomBy:factor=>zoom(factor)};
+  globalThis.CadPreview={draw,setModel,fit,point,scale,ruler,zoomBy:factor=>zoom(factor)};
 })();
 
 /* Jw_cad 用 DXF R12 / AC1009. Model coordinates: millimetres, +Y upwards. */

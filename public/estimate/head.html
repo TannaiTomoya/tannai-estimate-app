@@ -74,6 +74,15 @@ h3 small,.hint,.ends,.viewname{font-size:12px;font-weight:400;color:var(--sub)}
 .tools{min-height:50px}
 .viewname{border-left:1px solid #ccdadf;padding-left:10px;margin-left:3px;line-height:1.2}
 .toggles{gap:5px}
+#measure{color:#ac1522;border-color:#e2aab0}
+#measure[aria-pressed=true]{background:#ba1827;color:white;border-color:#ba1827}
+@media(max-width:400px){
+ .drawing .tools{padding:0 7px}
+ .drawing .tools h3{font-size:12px;white-space:nowrap}
+ .drawing .tools svg{display:none}
+ .drawing .toggles{gap:3px}
+ .drawing .toggles button,.drawing .toggles .action{padding:6px 4px}
+}
 .toggles button,.toggles .action{font-size:12px;padding:5px 10px}
 .toggles [aria-pressed=true]{background:#e6f5f0;color:#006552;border-color:#bce0d5}
 .toggles .action{margin-left:7px;color:var(--teal)}
@@ -362,7 +371,7 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
     </section>
     <section class="card drawing" aria-labelledby="drawingTitle">
       <div class="tools row"><h3 id="drawingTitle"><svg viewBox="0 0 24 24"><path d="m3 9 9-5 9 5-9 5zM3 13l9 5 9-5M3 17l9 5 9-5"/></svg>CAD図面<span class="viewname">正面図</span></h3>
-        <div class="toggles"><button id="grid" aria-pressed="true">方眼</button><button id="axis" aria-pressed="true">中心線</button><button id="dim" aria-pressed="true">寸法</button>
+        <div class="toggles"><button id="measure" type="button" aria-pressed="false" title="2点をクリックまたはドラッグ。端点に自動吸着、Shiftで解除、Escで測定終了">測定</button><button id="grid" aria-pressed="true">方眼</button><button id="axis" aria-pressed="true">中心線</button><button id="dim" aria-pressed="true">寸法</button>
         <a id="openCad" title="主軸と羽根の寸法を渡して、独立版CADを別タブで開きます" class="action" target="_blank" rel="noopener noreferrer" hidden>CADで開く<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M18 13v7H4V6h7"/></svg></a></div>
       </div>
       <div id="stage">
@@ -436,5 +445,5 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
 <div class="mobileSum"><span>概算・税込</span><b id="mobileTotal">—</b><button class="simple" id="goTotals">内訳・問い合わせ</button></div>
 <div id="toast" role="status" hidden></div>
 <input type="hidden" id="title"><input hidden type="checkbox" id="checked" disabled>
-<script src="./head.js?v=materials-2"></script>
+<script src="./head.js?v=measure-1"></script>
 </body></html>
