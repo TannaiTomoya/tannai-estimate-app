@@ -1173,7 +1173,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   };
 })();
 
-// The estimate and drawing share one validated input snapshot. No storage or requests.
+// The estimate and drawing share one validated input snapshot. Drafts stay in this browser or in a user-selected file.
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
@@ -1206,7 +1206,266 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   const shaft=$('shaftThickness');
   const inputNames=['shaftThickness','wingThickness','wingThickness','cutterThickness'];
   const choices={buy:'購入品',pipe:'パイプ',plate:'鋼板',kg:'重量指定'};
-  let edits=[],removed=[],layout='';
+  let edits=[],removed=[],layout=null;
+  // A blank number is a work in progress. It must not turn into null,
+  // which means "calculate from dimensions / shared unit price".
+  function estimateFormat(bom,names){
+    const format='tannai-head-estimate';
+    function pack(values,edits,removed){
+      return JSON.stringify({format,version:1,values,edits,removed:removed.slice(-27)},
+        (key,value)=>Number.isNaN(value)?'':value);
+    }
+    function unpack(text){
+      const fail=()=>{throw Error('見積ファイルの形式を確認してください。');};
+      if(typeof text!=='string'||text.length>131072)fail();
+      const doc=JSON.parse(text);
+      if(doc?.format!==format||doc.version!==1||!doc.values||!Array.isArray(doc.edits)||
+        doc.edits.length>27||!Array.isArray(doc.removed)||doc.removed.length>27)fail();
+      const values={};
+      for(const id of names){
+        const v=doc.values[id];
+        if(typeof v!=='string'||v.length>128||(v!==''&&
+          (!/^-?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?$/i.test(v)||!Number.isFinite(Number(v)))))fail();
+        values[id]=v;
+      }
+      function row(entry){
+        if(!Array.isArray(entry)||![1,7,8].includes(entry.length))fail();
+        const id=entry[0],kind=entry[7];
+        if(!Number.isInteger(id)||id<0||id>26)fail();
+        if(id<7){
+          if(entry.length===1)return entry;
+          if(entry.length!==7)fail();
+        }else if(entry.length!==8||!['plate','pipe','buy','kg'].includes(kind))fail();
+        const free=kind==='buy'||kind==='kg';
+        return entry.map((v,k)=>{
+          if(k===0||k===7)return v;
+          if(id<7&&v===null)return null;
+          if(k===1||(free&&k===3)){
+            if(typeof v!=='string'||v.length>(k===1?20:32)||/[\r\n]/.test(v))fail();
+            return v;
+          }
+          if(free&&(k===5||(k===4&&kind==='buy'))){if(v!==null)fail();return null;}
+          if(v===null&&k===6&&kind!=='buy')return null;
+          if(v==='')return NaN;
+          if(!Number.isFinite(v))fail();
+          return v;
+        });
+      }
+      const edits=doc.edits.map(row);
+      const removed=doc.removed.map(pair=>{
+        if(!Array.isArray(pair)||pair.length!==2||!Number.isInteger(pair[0])||pair[0]<0||pair[0]>26)fail();
+        const [id,old]=pair;
+        if(old===null&&id<7)return [id,null];
+        const prior=row(old);
+        if(prior[0]!==id||prior.length===1)fail();
+        if(id<7)bom.assemble({edits:[prior]});
+        return [id,prior];
+      });
+      bom.assemble({edits});
+      let count=edits.filter(e=>e[0]>=7).length;
+      for(let n=removed.length-1;n>=0;n--){
+        const id=removed[n][0];
+        if(id>=7&&id>7+count++)fail();
+      }
+      return {values,edits,removed};
+    }
+    return {pack,unpack};
+  }
+  const draftNames=[...fields,'shaftThickness'];
+  const codec=estimateFormat(bom,draftNames);
+  const storageKey='tannai.head.estimates.v1';
+  const site=location.hostname==='tannai-estimate-app.vercel.app'||location.pathname.endsWith('/estimate/head.html')?'app':'cad';
+  const time=stamp=>new Date(stamp).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const localProblem='自動保存できません。「見積を保存」でファイルを残してください。';
+  let active=null,unsaved=false;
+  function status(text,warn=false){
+    for(const id of ['draftStatus','partSaveStatus']){
+      if($(id).textContent!==text)show(id,text);
+      $(id).classList.toggle('problemSave',warn);
+    }
+  }
+  function capture(){
+    return codec.pack(Object.fromEntries(draftNames.map(id=>[id,$(id).value])),edits,removed);
+  }
+  function shelf(){
+    const raw=localStorage.getItem(storageKey);
+    if(raw===null)return {selected:null,items:[]};
+    const list=JSON.parse(raw);
+    if(!Array.isArray(list?.items)||list.items.length>10||
+       !list.items.every(item=>typeof item?.id==='string'&&/^[a-f0-9]{32}$/.test(item.id)&&
+        Number.isFinite(item.at)&&typeof item.doc==='string')||
+       (list.selected!==null&&!list.items.some(item=>item.id===list.selected)))throw Error();
+    return list;
+  }
+  function store(list){
+    const data=JSON.stringify(list);
+    localStorage.setItem(storageKey,data);
+    if(localStorage.getItem(storageKey)!==data)throw Error();
+  }
+  function clearHash(){
+    if(location.hash.startsWith('#head'))history.replaceState(history.state,'',location.pathname+location.search);
+  }
+  function autosave(){
+    try{
+      const doc=capture(),list=shelf();
+      codec.unpack(doc);
+      const saved=list.items.find(item=>item.id===active?.id);
+      // A second tab may have edited or removed this draft. Keep both versions.
+      const reuse=saved&&saved.doc===active.doc;
+      const id=reuse?saved.id:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+      const entry={id,doc,at:Date.now()};
+      store({selected:id,items:[entry,...list.items.filter(item=>item.id!==id)].slice(0,10)});
+      active=entry;
+      unsaved=false;
+      clearHash();
+      status((current?'自動保存済み':'入力途中を自動保存済み')+'　'+time(entry.at)+'　このブラウザ');
+    }catch{
+      unsaved=true;
+      status(localProblem,true);
+    }
+  }
+  function applyDraft(data){
+    edits=data.edits;removed=data.removed;layout=null;
+    for(const id of draftNames)$(id).value=data.values[id];
+    problem('linkError');
+  }
+  function openLocal(entry){
+    const data=codec.unpack(entry.doc);
+    applyDraft(data);
+    active=entry;unsaved=false;
+    status('下書きを復元しました　'+time(entry.at));
+  }
+  function canReplace(){
+    return !unsaved||confirm('自動保存できていない変更があります。このまま画面を切り替えますか？');
+  }
+  function archive(){
+    if(!canReplace())return false;
+    try{
+      const list=shelf();
+      if(list.selected===active?.id)store({...list,selected:null});
+      status('入力するとこのブラウザに自動保存');
+    }catch{
+      status('下書きを更新できません。以前の内容が残っている場合があります。',true);
+    }
+    active=null;unsaved=false;
+    return true;
+  }
+  function describe(data){
+    const values=data.values;
+    const i=bom.normalized({...Object.fromEntries(draftNames.map(id=>[id,values[id]===''?NaN:Number(values[id])])),edits:data.edits});
+    let total='入力途中';
+    try{total=yen(globalThis.priceHeadEstimate(i).totalWithTax);}catch{ /* unfinished rows */ }
+    return 'φ'+(values.diameter||'—')+' × '+(values.length||'—')+'L　主軸 '+(values.shaftThickness||'—')+' mm　'+total;
+  }
+  function listDrafts(){
+    const box=$('draftList');
+    box.replaceChildren();
+    try{
+      const list=shelf();
+      if(!list.items.length)node(box,'p','','下書きはまだありません。');
+      for(const entry of list.items){
+        const line=node(box,'div','draftItem');
+        const desc=node(line,'div');
+        node(desc,'b','',time(entry.at)+(entry.id===active?.id?'　編集中':''));
+        try{
+          node(desc,'small','',describe(codec.unpack(entry.doc)));
+          action(line,'開く',()=>{
+            if(!canReplace())return;
+            try{
+              const now=shelf(),saved=now.items.find(item=>item.id===entry.id);
+              if(!saved)throw Error();
+              openLocal(saved);
+              try{store({...now,selected:saved.id});}catch{status(localProblem,true);}
+              clearHash();update(false);
+              $('draftDialog').close();message('下書きを開きました。');
+            }catch{listDrafts();}
+          },'draftRestore');
+        }catch{node(desc,'small','','この下書きは読み込めません。');}
+        action(line,'削除',()=>{
+          if(!confirm('この下書きを削除しますか？　削除後は一覧から戻せません。'))return;
+          try{
+            const now=shelf();
+            if(!now.items.some(item=>item.id===entry.id&&item.doc===entry.doc)){listDrafts();return;}
+            store({selected:now.selected===entry.id?null:now.selected,items:now.items.filter(item=>item.id!==entry.id)});
+            if(entry.id===active?.id){
+              active=null;
+              status('下書きを削除しました。次の編集から新しく保存します。');
+            }
+            listDrafts();
+          }catch{node(box,'p','','削除できませんでした。ブラウザの保存設定を確認してください。');}
+        },'draftDelete');
+      }
+    }catch{node(box,'p','',localProblem);}
+  }
+  $('draftHistory').onclick=()=>{listDrafts();$('draftDialog').showModal();};
+  $('closeDrafts').onclick=()=>$('draftDialog').close();
+  $('saveEstimate').onclick=$('saveParts').onclick=()=>{
+    try{
+      const data=capture();
+      codec.unpack(data);
+      const d=new Date(),two=n=>String(n).padStart(2,'0');
+      const stamp=d.getFullYear()+two(d.getMonth()+1)+two(d.getDate())+'-'+two(d.getHours())+two(d.getMinutes())+two(d.getSeconds());
+      save(data,'application/json','.estimate.json','改良ヘッド見積-'+stamp);
+      message('見積ファイルのダウンロードを開始しました。「見積を開く」で再開できます。');
+    }catch{message('見積ファイルを保存できませんでした。この画面を閉じずに入力を確認してください。');}
+  };
+  $('openEstimate').onclick=()=>$('estimateFile').click();
+  $('estimateFile').onchange=async event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if(!file)return;
+    let data;
+    try{
+      if(file.size>131072)throw Error();
+      const text=await file.text();
+      if(JSON.parse(text)?.sourceDoc){
+        message('図面専用ファイルには材料明細が入っていません。見積ファイル（.estimate.json）を選んでください。');return;
+      }
+      data=codec.unpack(text);
+    }catch{message('見積ファイルを開けません。現在の入力はそのままです。');return;}
+    if(!canReplace())return;
+    active=null;applyDraft(data);update();
+    message('見積ファイルを開きました。'+(current?'':'入力途中の欄があります。'));
+  };
+  window.addEventListener('beforeunload',e=>{
+    if(unsaved){e.preventDefault();e.returnValue=true;}
+  });
+  window.addEventListener('storage',e=>{
+    if(!active||(e.key!==null&&e.key!==storageKey))return;
+    try{
+      if(shelf().items.some(item=>item.id===active.id&&item.doc===active.doc))return;
+    }catch{ /* unavailable */ }
+    unsaved=true;
+    status('別の画面で下書きが変わりました。次の編集で別の下書きに保存します。',true);
+  });
+  function start(){
+    for(const id of draftNames)$(id).autocomplete='off';
+    const hash=location.hash;
+    if(hash.startsWith('#head')){
+      const back=/&back=(app|cad)\.([a-f0-9]{32})$/.exec(hash);
+      if(back&&back[1]===site&&hash.startsWith('#head=')){
+        try{
+          const entry=shelf().items.find(item=>item.id===back[2]);
+          if(!entry)throw Error();
+          openLocal(entry);update(false);
+          if(!current||'#head='+bom.cadKey(current.input)!==hash.slice(0,back.index)){
+            status('CADを開いた後に下書きが変更されています。最新の入力を復元しました。',true);
+          }else message('このブラウザに保存した見積もりの続きです。');
+          return;
+        }catch{
+          status('元の下書きが見つかりません。図面の寸法だけを読み込みました。',true);
+        }
+      }else status('リンクから開きました。編集すると新しい下書きを保存します。');
+      active=null;unsaved=false;
+      restore(back?hash.slice(0,back.index):hash);
+    }else{
+      try{
+        const list=shelf();
+        if(list.selected)openLocal(list.items.find(item=>item.id===list.selected));
+      }catch{status('下書きを読み込めません。作業後は「見積を保存」でファイルを残してください。',true);}
+    }
+    update(false);
+  }
   function readInput(){
     const i=Object.fromEntries(fields.map(id=>[id,$(id).valueAsNumber]));
     return bom.normalized({...i,shaftThickness:shaft.valueAsNumber,edits});
@@ -1226,7 +1485,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     if(row)edits.push(row);
     edits.sort((a,b)=>a[0]-b[0]);
   }
-  function fresh(){layout='';update();}
+  function fresh(){layout=null;update();}
   function customCount(){return edits.filter(e=>e[0]>=7).length;}
   function addPart(type,name=''){
     if(customCount()>=20)return;
@@ -1364,14 +1623,14 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     problem('partProblem',issue);
     return issue;
   }
-  function clearEdits(){edits=[];removed=[];layout='';}
+  function clearEdits(){edits=[];removed=[];layout=null;}
   for(const b of document.querySelectorAll('[data-wall]'))b.onclick=()=>{
     shaft.value=b.dataset.wall;update();
   };
   shaft.addEventListener('input',update);
   $('toParts').onclick=()=>$('bom').scrollIntoView({block:'start'});
   $('toDrawing').onclick=()=>$('stage').scrollIntoView({block:'center'});
-  function update(){
+  function update(persist=true){
     ranges();
     const input=readInput();
     const issue=renderEditor(input);
@@ -1421,6 +1680,11 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       show('difference',top?'寸法・台数を確認':issue?'材料明細を確認':'単価・工賃を確認');
       $('openCad').removeAttribute('href');
     }
+    if(persist)autosave();
+    if(isPublic&&current&&active&&!unsaved){
+      const link=$('openCad');
+      link.setAttribute('href',link.getAttribute('href')+'&back='+site+'.'+active.id);
+    }
     for(const id of ['print','dxf','saveCad'])$(id).disabled=!current;
     $('openCad').hidden=!current||!isPublic;
     const tooLong=current&&bom.encode(input).split('~')[1].length>1350;
@@ -1435,16 +1699,17 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   $('jump').onclick=()=>$('rates').scrollIntoView({block:'start',behavior:'smooth'});
   $('goTotals').onclick=()=>$('result').scrollIntoView({block:'center',behavior:'smooth'});
   $('reset').onclick=()=>{
+    if(!archive())return;
     clearEdits();shaft.value=shaft.defaultValue;
     if(location.hash.startsWith('#head'))history.replaceState(history.state,'',location.pathname+location.search);
     problem('linkError');
     for(const id of fields)$(id).value=$(id).defaultValue;
     for(const id of ['grid','dim','axis'])if($(id).getAttribute('aria-pressed')==='false')$(id).click();
-    update();globalThis.CadPreview.fit();
+    update(false);globalThis.CadPreview.fit();
   };
-  function save(data,type,ext){
+  function save(data,type,ext,filename=current.title){
     const link=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));
-    link.href=url;link.download=current.title+ext;document.body.append(link);link.click();link.remove();
+    link.href=url;link.download=filename+ext;document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
   $('saveCad').onclick=()=>{
@@ -1455,15 +1720,14 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
         scale:input.length+375<=159*15?15:20,entities:model.entities,
         warnings:['写真から再作図した参考図です。寸法変更の試算です。製作には使用できません。','手書きの訂正は未反映です。継手・刃先は概略で、編集後の寸法文字は自動更新されません。']}};
     save(JSON.stringify(plan),'application/json','.tannai.json');
-    message('図形と台数を保存しました。独立版CADの「開く」で読み込めます。');
+    message('図面と台数のみのファイルです。材料明細や単価は「見積を保存」で保存してください。');
   };
   $('dxf').onclick=()=>{
     if(!current)return;
     try{save(globalThis.exportDXF(current.model.entities),'application/dxf','.dxf');}
     catch(error){message(error.message);}
   };
-  function restore(){
-    const hash=location.hash;
+  function restore(hash){
     if(!hash.startsWith('#head'))return;
     try{
       let i;
@@ -1494,18 +1758,18 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     }
   }
   $('inquire').onclick=()=>{
-    update();
+    update(false);
     if($('inquire').disabled)return;
     const hash=bom.encode(current.input);
     history.replaceState(history.state,'',hash);
     location.assign('https://tannai-kenki-iwate.co.jp/contact'+hash);
   };
   if(isPublic){
-    restore();
-    window.addEventListener('hashchange',()=>{restore();update();});
-    window.addEventListener('pageshow',update);
+    $('openCad').addEventListener('click',()=>{if(!active&&current)update();});
+    window.addEventListener('hashchange',()=>{if(canReplace())start();});
+    window.addEventListener('pageshow',()=>update(false));
   }
-  update();
+  start();
 })();
 
 // Independent paper-space renderer. 1 SVG unit = 1 mm, irrespective of zoom or screen DPI.

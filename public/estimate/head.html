@@ -259,6 +259,37 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
  .titlebar .other a{display:none}
 }
 
+.draftBar,.draftActions,.partSave,.draftItem{display:flex;align-items:center;gap:8px}
+.draftBar,.partSave{background:#f1faf7;color:#105a4d;border:1px solid #beded5;justify-content:space-between;flex-wrap:wrap}
+.draftBar{margin-bottom:14px;padding:10px 14px;border-radius:9px}
+.draftState small{display:block;color:#496661;font-size:12px;margin-top:2px}
+#draftStatus,#partSaveStatus{font-weight:600;font-size:14px;overflow-wrap:anywhere}
+#draftStatus::before,#partSaveStatus::before{content:"";display:inline-block;margin:0 7px 2px 0;border-radius:50%;width:8px;height:8px;background:currentColor}
+#draftStatus.problemSave,#partSaveStatus.problemSave{color:#a63213}
+#saveEstimate svg{width:16px;height:16px}
+.partSave{padding:12px 16px;border-width:1px 0 0;margin-top:8px}
+#draftDialog{color:var(--ink);border:none;border-radius:12px;padding:20px;width:min(570px,94vw);max-height:85dvh;overflow:auto;margin:auto}
+#draftDialog::backdrop{background:#0a222e80}
+#draftDialog p{font-size:13px;color:var(--sub);margin:10px 0 16px}
+.draftItem{border-top:1px solid var(--rule);padding:12px 0;flex-wrap:wrap}
+.draftItem div{flex:1 1 180px;overflow-wrap:anywhere}
+.draftItem small{display:block;font-size:12px;color:var(--sub);margin-top:4px}
+.draftDelete{color:#9a3920}
+@media(max-width:875px){
+ .draftBar{padding:10px 12px;gap:9px;margin-bottom:10px}
+ .draftActions{flex:auto}
+ .draftActions button{flex:1;padding:8px 4px}
+}
+@media(max-width:565px){
+ .draftBar{padding:8px}
+ #draftStatus,#partSaveStatus{font-size:13px}
+ .draftState small{font-size:11px}
+ .draftActions{gap:5px}
+ .draftActions button{font-size:12px;padding:9px 2px}
+ #saveEstimate svg{display:none}
+ .partSave{padding:10px 12px}
+}
+
 #paperOutput{display:none}
 #headPrintDialog{
   --hp-ink:#162f3b;--hp-accent:#006c5b;--hp-rule:#d0dcdf;
@@ -330,7 +361,7 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
   <div class="brand"><svg viewBox="0 0 74 46" fill="currentColor" aria-hidden="true"><path d="M8 2h43l-6.5 10h-13L18 44H5l13.5-32H1z"/><path d="M36 16.5h11L35.5 44H24zM59 2h15L51 23l12 21H48L38 24z"/></svg><div><b>丹内建機サービス</b><small>TANNAI KENKI SERVICE</small></div></div>
   <h1>見積もりと図面</h1><span class="flag">試算用</span>
   <nav aria-label="現在の図面を出力">
-    <button id="saveCad" title="変更後の図形を独立版CAD用の案件ファイルに保存"><svg viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3h1M8 3v6h8V3M7 21v-8h10v8"/></svg>CAD用に保存</button>
+    <button id="saveCad" title="独立版CAD用の図形と台数を保存。材料明細や単価は「見積を保存」で保存します"><svg viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3h1M8 3v6h8V3M7 21v-8h10v8"/></svg>図面のみ保存</button>
     <button id="dxf"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>DXF出力</button>
     <button class="primary" id="print"><svg viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 18H3V8h18v10h-3M6 14h12v7H6ZM17 11h1"/></svg>印刷プレビュー</button>
   </nav>
@@ -340,6 +371,22 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
     <div><h2>改良ヘッド</h2><span class="model">共回り防止付</span><span class="model">6-80M</span></div>
     <div class="other"><a class="simple" href="/" rel="noopener noreferrer" target="_blank">見積もりアプリへ ↗</a><button class="simple" id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 2 8"/></svg>初期値に戻す</button></div>
   </div>
+  <section class="draftBar" aria-label="見積もりの保存と再開">
+    <div class="draftState"><span id="draftStatus" role="status">入力するとこのブラウザに自動保存</span>
+      <small>別の端末で続けるときは、見積ファイルを保存してお持ちください。</small>
+    </div>
+    <div class="draftActions">
+      <button id="draftHistory" type="button">下書き一覧</button>
+      <button id="openEstimate" type="button">見積を開く</button>
+      <button id="saveEstimate" type="button" class="primary" title="材料明細・単価・工賃・作図条件をファイルに保存"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1M8 3v6h8V3M7 21v-8h10v8"/></svg>見積を保存</button>
+      <input hidden type="file" id="estimateFile" accept=".json,application/json">
+    </div>
+  </section>
+  <dialog id="draftDialog" aria-labelledby="draftTitle">
+    <div class="row"><h3 id="draftTitle">このブラウザの下書き</h3><button id="closeDrafts" type="button">閉じる</button></div>
+    <p>最近の10件をこのブラウザに保存します。長く保管する場合は「見積を保存」でファイルを残してください。</p>
+    <div id="draftList"></div>
+  </dialog>
   <div class="layout">
     <section class="card controls" aria-labelledby="dimsTitle">
       <div class="row grouphead"><h3 id="dimsTitle"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM7 6v5M11 6v3M15 6v5M19 6v3"/></svg>寸法と数量</h3><span class="hint">単位 mm</span></div>
@@ -430,6 +477,10 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
       </div>
       <p id="partProblem" class="problem" role="alert" hidden></p>
       <p class="hint" id="unitHint"></p>
+      <div class="partSave">
+        <span id="partSaveStatus">入力するとこのブラウザに自動保存</span>
+        <button id="saveParts" type="button" class="primary">明細を含めて見積を保存</button>
+      </div>
       <p class="partGuide">最大20部品を追加できます。主軸の肉厚・素材長、攪拌と共回りの共通板厚、掘削羽根厚は図面にも反映します。ほかの明細訂正・部品の追加や削除は見積もりに反映し、図面の形状は変わりません。購入品の質量は合計に含みません。</p>
     </section>
   </div>
@@ -445,5 +496,5 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
 <div class="mobileSum"><span>概算・税込</span><b id="mobileTotal">—</b><button class="simple" id="goTotals">内訳・問い合わせ</button></div>
 <div id="toast" role="status" hidden></div>
 <input type="hidden" id="title"><input hidden type="checkbox" id="checked" disabled>
-<script src="./head.js?v=measure-1"></script>
+<script src="./head.js?v=drafts-1"></script>
 </body></html>
