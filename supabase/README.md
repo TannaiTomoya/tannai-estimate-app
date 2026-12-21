@@ -18,6 +18,7 @@
 | `0011_customer_honorific.sql` | 宛名敬称 `customer_honorific` ＋ `save_estimate()` 差し替え | 任意。適用前は `customer_name` に敬称込みで保存。適用時に分離する |
 | `20261220063153_hagaki_workspaces.sql` | はがき作業内容の保存 | はがき機能を使う場合は必須 |
 | `20261221060625_office_cad_drafts.sql` | 通常見積・改良ヘッド・CAD の社内下書きと本人用 RLS | 社内クラウド保存を使う場合は必須 |
+| `20261221110050_office_draft_trash.sql` | 下書きのごみ箱と復元用の列・更新権限 | 上の下書きテーブル作成後、新版の公開前に適用 |
 
 ## 新しい Supabase プロジェクトに構築する場合
 

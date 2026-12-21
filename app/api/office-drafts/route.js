@@ -10,3 +10,11 @@ export async function GET(request) {
 export async function PUT(request) {
   return officeDraftRequest(request, hagakiClient);
 }
+
+export async function DELETE(request) {
+  return officeDraftRequest(request, hagakiClient);
+}
+
+export async function PATCH(request) {
+  return officeDraftRequest(request, hagakiClient);
+}

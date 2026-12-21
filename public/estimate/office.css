@@ -39,3 +39,46 @@
   }
 }
 @media print{#officeBar,#officeDialog{display:none!important}}
+@media screen {
+  #officeDialog [hidden],#officeConfirm [hidden]{display:none!important}
+  #officeDialog button,#officeDialog .officeNew a,#officeConfirm button{min-height:42px;cursor:pointer}
+  #officeDialog .officeTabs{justify-content:flex-start;margin:16px 0 8px;gap:6px}
+  #officeDialog .officeTabs [aria-pressed=true]{background:#e3f4ee;border-color:#087561;color:#035342}
+  #officeDialog #officeRefresh{margin-left:auto;font-size:13px}
+  #officeDialog .officeRowActions{display:flex;align-items:center;gap:14px}
+  #officeDialog .officeRowActions button{min-width:68px}
+  #officeDialog .officeDelete{color:#9c2926;border-color:#e0b3b0}
+  #officeDialog .officeDelete:hover{background:#fff3f0}
+  #officeDialog button:disabled,#officeConfirm button:disabled{opacity:.55;cursor:wait}
+  #officeDialog .officeRestore{background:#006d5a;color:white;border-color:#006d5a}
+  #officeFeedback,#officeConfirm #officeActionError{font-size:14px;line-height:1.6;background:#e7f6f1;color:#084a41;padding:10px;margin:8px 0;border-radius:5px}
+  #officeFeedback[data-alert=true],#officeConfirm #officeActionError{background:#fff2eb;color:#922b18}
+  #officeConfirm{background:white;box-sizing:border-box;color:#153948;width:445px;max-width:94vw;max-height:90dvh;
+    overflow:auto;margin:auto;border:0;border-radius:12px;padding:20px;font:500 15px/1.6 -apple-system,BlinkMacSystemFont,"Yu Gothic",sans-serif}
+  #officeConfirm::backdrop{background:#071d2aba}
+  #officeConfirmTitle{font-size:18px}
+  #officeConfirm #officeImpact{color:#153948;font-size:15px;line-height:1.6}
+  #officeTarget{white-space:pre-line;overflow-wrap:anywhere;border-left:4px solid #b5cbd2;background:#f1f6f7;
+    padding:10px;margin:12px 0;font-weight:600}
+  #officeConfirm .officeLine{display:flex;justify-content:flex-end;gap:16px;margin-top:18px;flex-wrap:wrap}
+  #officeConfirm button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    border:1px solid #a2b8bd;background:white;color:#153948;border-radius:6px;font:600 14px/1.4 sans-serif;padding:6px 12px}
+  #officeConfirm #officeDoDelete{color:#fff;background:#a52b26;border-color:#a52b26}
+  #officeConfirm #officeDoDelete:disabled{cursor:default}
+  #officeDialog :focus-visible,#officeConfirm :focus-visible{outline:3px solid #137fbb;outline-offset:2px}
+  @media(max-width:550px){
+    #officeDialog{padding:14px}
+    #officeDialog .officeEntry>div{flex-basis:100%}
+    #officeDialog .officeRowActions{width:100%;justify-content:space-between}
+    #officeDialog .officeRowActions button{min-height:44px;min-width:76px}
+    #officeDialog .officeRowActions .officeOpen,#officeDialog .officeRowActions .officeRestore{min-width:104px;margin-left:auto}
+    #officeDialog .officeEntry{gap:5px}
+    #officeDialog .officeNew{gap:5px}
+    #officeDialog .officeNew a{flex:1 1 auto;padding:5px;font-size:12px}
+    #officeDialog .officeTabs button{font-size:13px;padding:6px 9px}
+    #officeConfirm{padding:15px}
+    #officeConfirm .officeLine{justify-content:space-between;gap:8px}
+    #officeConfirm button{padding:6px 10px}
+  }
+}
+@media print{#officeConfirm{display:none!important}}

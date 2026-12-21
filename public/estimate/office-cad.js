@@ -8,7 +8,15 @@
   const estimate = byId("estimateExample");
   let applying = false, pending = false;
 
-  function returnLink(id) {
+  let sourceInTrash = false;
+  function returnLink(id, deleted) {
+    if (!id || typeof deleted === "boolean") sourceInTrash = !!deleted;
+    if (sourceInTrash) {
+      estimate.href = "/office?list=1&trash=1";
+      estimate.textContent = "元の見積はごみ箱";
+      estimate.title = "ごみ箱を開き、元の見積を復元できます。";
+      return;
+    }
     estimate.href = id ? "/office?draft=" + encodeURIComponent(id) : "/office";
     estimate.textContent = id ? "見積に戻る" : "見積を開く";
     estimate.title = "見積を別タブで開きます。手描きの変更は図面に保存されます。";
@@ -46,10 +54,12 @@
 
   const sync = globalThis.OfficeSync.mount({
     kind: "cad", capture, apply,
-    onOpen(item) { returnLink(item.source_id); },
+    onOpen(item) { returnLink(item.source_id, item.source_deleted); },
     onNew() { returnLink(null); },
+    onSourceChange(id, deleted) { returnLink(id, deleted); },
+    hasUnsaved() { return app.dirty; },
     onSaved(item) {
-      returnLink(item.source_id);
+      returnLink(item.source_id, item.source_deleted);
       // A later edit may have arrived while the server was saving this version.
       if (!app.dirty) return;
       try {

@@ -5,18 +5,18 @@
   const uuid = v => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v || "");
   const paths = {head:"/office", cad:"/office/cad", estimate:"/estimates/new"};
   const labels = {head:"改良ヘッド", cad:"CAD図面", estimate:"見積書"};
-  const date = n => new Date(n).toLocaleString("ja-JP", {year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  const date = n => new Date(n).toLocaleString("ja-JP", {year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"});
   const error = code => Object.assign(new Error("office"), {code});
   const href = item => paths[item.kind]+"?draft="+encodeURIComponent(item.id);
   const itemUrl = id => "?id="+encodeURIComponent(id);
   const sessionExpired = e => e.code===401 || e.code===403;
-  async function request(query,doc) {
+  async function request(query,doc,method="PUT") {
     const signal = new AbortController();
     const timer = setTimeout(()=>signal.abort(), 25000);
     try {
       const options = {credentials:"same-origin",mode:"same-origin",cache:"no-store",redirect:"error",signal:signal.signal};
       if(doc){
-        options.method="PUT";
+        options.method=method;
         options.headers={"Content-Type":"application/json"};
         options.body=JSON.stringify(doc);
         if(new Blob([options.body]).size>3700000)throw error(413);
@@ -82,7 +82,7 @@
         if(e.code===409){
           // A lost response can also cause this. Never overwrite a newer copy.
           conflict=true;retry.hidden=true;
-          notice("別の画面で更新されています。今の編集は「別の下書きに保存」で残せます。",true);
+          notice("別の画面で更新または削除されています。今の編集は「別の下書きに保存」で残せます。",true);
         }else failed(e);
         return;
       }
@@ -139,45 +139,179 @@
     function allowReplace(){
       return !dirty||confirm("クラウドに未保存の変更があります。今の編集を破棄して切り替えますか？");
     }
+    const confirmDialog=$("officeConfirm"), feedback=$("officeFeedback");
+    const removeButton=$("officeDoDelete"), cancel=$("officeCancelDelete");
+    let trash=false, changing=false, selected=null;
+
+    function inform(text,warn=false){
+      feedback.hidden=!text;
+      feedback.dataset.alert=String(warn);
+      feedback.textContent=text;
+      if(text)dialog.scrollTop=0;
+    }
+    function activeIssue(item){
+      if(item.id!==current?.id)return "";
+      if(dirty||queue||conflict||adapter.hasUnsaved?.())
+        return "この下書きには未保存の編集があります。一覧を閉じて保存してから、もう一度お試しください。";
+      if(current.revision!==item.revision)
+        return "編集中の内容と一覧の版が異なります。最新の下書きを開き、内容を確認してください。";
+      return "";
+    }
+    function confirmDelete(item){
+      if(changing||confirmDialog.open)return;
+      const issue=activeIssue(item);
+      if(issue){inform(issue,true);return;}
+      selected=item;
+      $("officeTarget").textContent=item.title+"\n"+labels[item.kind]+"　"+date(item.updated_at);
+      const impact={
+        head:"関連するCAD図面は残ります。",
+        cad:"元の見積もりは残ります。",
+        estimate:"登録済みの見積書は残ります。",
+      };
+      $("officeImpact").textContent=(item.id===current?.id?"編集中の画面を閉じます。":"")+
+        impact[item.kind]+"同じアカウントの全端末で一覧から消え、ごみ箱から復元できます。";
+      $("officeActionError").hidden=true;
+      removeButton.disabled=false;
+      confirmDialog.showModal();
+      cancel.focus();
+    }
+    function busy(value){
+      changing=value;
+      items.inert=value;
+      for(const id of ["officeActive","officeTrash","officeRefresh","officeMore","officeClose",
+        "officeCancelDelete","officeDoDelete"])$(id).disabled=value;
+      dialog.querySelector(".officeNew").inert=value;
+      removeButton.textContent=value?"処理中…":"ごみ箱に移す";
+    }
+    async function transition(item,restore){
+      if(changing||!item)return;
+      if(!restore){
+        const issue=activeIssue(item);
+        if(issue){confirmDialog.close();inform(issue,true);return;}
+      }
+      // Stop stale list responses and double clicks. Never retry a destructive
+      // action automatically when the server response may have been lost.
+      listing++;
+      busy(true);
+      if(restore)inform("復元中…");
+      let updated;
+      try{
+        const body={id:item.id,revision:item.revision};
+        if(restore)body.action="restore";
+        const result=await request("",body,restore?"PATCH":"DELETE");
+        updated=result.item;
+        if(updated?.id!==item.id||!uuid(updated.revision)||updated.revision===item.revision||
+          (restore?updated.deleted_at!==null:!updated.deleted_at))throw error(500);
+      }catch(e){
+        busy(false);
+        const message=e.code===409?"別の画面で変更されています。一覧を更新し、対象を確認してください。":
+          sessionExpired(e)?"ログインが切れました。一覧を閉じて再ログインしてください。":
+          "処理結果を確認できません。一覧を更新して下書きとごみ箱を確認してください。";
+        if(sessionExpired(e))login.hidden=false;
+        if(!restore){
+          $("officeActionError").textContent=message;
+          $("officeActionError").hidden=false;
+          removeButton.disabled=true;
+          cancel.focus();
+        }
+        inform(message,true);
+        return;
+      }
+      if(confirmDialog.open)confirmDialog.close();
+      selected=null;
+      if(item.id===source)adapter.onSourceChange?.(source,!restore);
+      if(!restore&&current?.id===item.id&&!activeIssue(item)){
+        // Never leave a removed document in the editor where it could autosave.
+        clearTimeout(timer);
+        lock(true);
+        location.replace("/office?list=1#moved");
+        return;
+      }
+      busy(false);
+      await list(0,restore?"下書きを復元しました。「下書き」から開けます。":
+        "ごみ箱に移しました。「ごみ箱」から復元できます。");
+    }
+    function button(name,title,item,callback){
+      const b=document.createElement("button");
+      b.type="button";
+      b.className=name;
+      b.textContent=title;
+      b.setAttribute("aria-label",title+"　"+item.title);
+      b.onclick=callback;
+      return b;
+    }
     function row(item){
-      if(!Object.hasOwn(paths,item.kind)||!uuid(item.id))return;
+      if(!Object.hasOwn(paths,item.kind)||!uuid(item.id)||!uuid(item.revision))return;
       const entry=document.createElement("div"),info=document.createElement("div"),small=document.createElement("small");
       entry.className="officeLine officeEntry";
+      entry.dataset.id=item.id;
       info.textContent=item.title;
-      small.textContent=labels[item.kind]+"　"+date(item.updated_at)+(item.id===current?.id?"　編集中":"");
+      small.textContent=labels[item.kind]+"　"+(trash?"削除 "+date(item.deleted_at):date(item.updated_at))+
+        (item.id===current?.id?"　編集中":"");
       info.append(small);
-      if(item.kind==="cad"&&uuid(item.source_id)){
-        const a=document.createElement("a");a.href="/office?draft="+item.source_id;
-        a.textContent="元の見積";info.append(a);
+      if(!trash&&item.kind==="cad"&&uuid(item.source_id)){
+        if(item.source_deleted){
+          const note=document.createElement("small");
+          note.textContent="元の見積はごみ箱にあります。";
+          info.append(note);
+        }else{
+          const a=document.createElement("a");a.href="/office?draft="+item.source_id;
+          a.textContent="元の見積";info.append(a);
+        }
       }
-      const open=document.createElement("button");
-      open.className="officeOpen";open.textContent="開く";open.type="button";
-      open.addEventListener("click",()=>{location.assign(href(item));});
-      entry.append(info,open);items.append(entry);
+      const actions=document.createElement("span");
+      actions.className="officeRowActions";
+      if(trash){
+        actions.append(button("officeRestore","復元",item,()=>transition(item,true)));
+      }else{
+        actions.append(button("officeDelete","削除",item,()=>confirmDelete(item)),
+          button("officeOpen","開く",item,()=>location.assign(href(item))));
+      }
+      entry.append(info,actions);items.append(entry);
     }
-    async function list(offset=0){
+    async function list(offset=0,message=""){
+      if(changing)return;
       const token=++listing;
       if(!dialog.open)dialog.showModal();
-      if(!offset)items.textContent="読み込み中…";
+      $("officeActive").setAttribute("aria-pressed",String(!trash));
+      $("officeTrash").setAttribute("aria-pressed",String(trash));
+      $("officeHint").textContent=trash?"復元すると、同じアカウントの全端末で再び開けます。":
+        "同じ管理者アカウントで共有しています。削除した下書きはごみ箱から復元できます。";
+      inform(message);
+      if(!offset){items.textContent="読み込み中…";dialog.scrollTop=0;}
       $("officeMore").hidden=true;
       try{
-        const data=await request("?offset="+offset);
+        const data=await request("?offset="+offset+(trash?"&trash=1":""));
         if(token!==listing)return;
         if(!offset)items.replaceChildren();
         data.items.forEach(row);
-        if(!items.children.length)items.textContent="まだクラウドに下書きがありません。";
+        if(!items.children.length)items.textContent=trash?"ごみ箱は空です。":"まだクラウドに下書きがありません。";
         next=data.next;
         $("officeMore").hidden=next===null;
       }catch(e){
-        items.textContent=sessionExpired(e)?"ログインが切れました。一覧を閉じて再ログインしてください。":"読み込めませんでした。接続を確認し、もう一度開いてください。";
-        login.hidden=!sessionExpired(e);
+        if(token!==listing)return;
+        items.textContent=sessionExpired(e)?"ログインが切れました。一覧を閉じて再ログインしてください。":"読み込めませんでした。接続を確認し「一覧を更新」を押してください。";
+        if(sessionExpired(e))login.hidden=false;
       }
     }
+    $("officeActive").onclick=()=>{trash=false;list();};
+    $("officeTrash").onclick=()=>{trash=true;list();};
+    $("officeRefresh").onclick=()=>list();
+    for(const modal of [dialog,confirmDialog]){
+      modal.addEventListener("cancel",e=>{if(changing)e.preventDefault();});
+    }
+    cancel.onclick=()=>{if(!changing)confirmDialog.close();};
+    removeButton.onclick=()=>transition(selected,false);
     async function load(){
       const id=params.get("draft"),head=params.get("estimate");
       if(!id&&!(kind==="cad"&&head)){
         notice("社内用　編集するとクラウドに自動保存");
-        if(params.get("list")==="1")list();
+        if(params.get("list")==="1"){
+          trash=params.get("trash")==="1";
+          const moved=location.hash==="#moved";
+          if(moved)history.replaceState(null,"",location.pathname+location.search);
+          list(0,moved?"ごみ箱に移しました。「ごみ箱」から復元できます。":"");
+        }
         return;
       }
       failedLoad=false;lock(true);retry.hidden=login.hidden=true;
@@ -205,10 +339,10 @@
         dirty=false;lock(false);displaySaved();
       }catch(e){
         failedLoad=true;login.hidden=!sessionExpired(e);retry.hidden=false;
-        notice(sessionExpired(e)?"ログインしてから再試行してください。":"下書きを開けません。再試行するか、クラウド一覧から選んでください。",true);
+        notice(sessionExpired(e)?"ログインしてから再試行してください。":"下書きを開けません。再試行するか、クラウド一覧とごみ箱を確認してください。",true);
       }
     }
-    $("officeList").onclick=()=>list();
+    $("officeList").onclick=()=>{trash=false;list();};
     $("officeClose").onclick=()=>dialog.close();
     $("officeMore").onclick=()=>list(next);
     login.href="/login?next="+encodeURIComponent(paths[kind]);
