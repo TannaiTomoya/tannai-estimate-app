@@ -574,3 +574,71 @@ a{color:#7ec8ff}
  @media(max-width:1000px){.brand svg{display:none}#toEstimates{padding-right:6px;font-size:11px}.brand .corp{font-size:8px}}
  @media(max-width:790px){footer>.status{flex:1 1 145px;text-align:left;margin:0 0 0 4px}footer>.row{margin-left:auto}.brand{flex:1 1 auto}.brand .corp{display:none}}
 }
+
+@media screen {
+ #dlg:has(.greetComposer){width:min(760px,95vw)}
+ .greetComposer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,38%);align-items:center;gap:20px}
+ .greetFields{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+ #dialogBody .greetFields label{font:500 14px/1.45 var(--body);color:#d8ecf6;letter-spacing:.025em}
+ #dialogBody .greetFields label:not(:first-child){margin-top:7px}
+ #dialogBody .greetFields :is(input,select,textarea){font:400 16px/1.5 var(--body);margin:0}
+ #greetText{min-height:7em;max-height:45vh}
+ #greetProof{width:min(100%,33vh);justify-self:center;background:#fff;aspect-ratio:100/148;display:grid;place-items:center;box-shadow:0 9px 20px #0003;color:#425567;text-align:center}
+ #greetProof:has(svg){color-scheme:light}
+ #greetProof svg{display:block;width:100%;height:auto}
+ .greetMeter{display:flex;gap:10px;align-items:baseline;font-size:13px;line-height:1.5}
+ #greetCount{flex-shrink:0;color:var(--mint);font-variant-numeric:tabular-nums}
+ #greetError{font-size:13px}
+ .greetActions{display:flex;gap:10px;justify-content:flex-end}
+ .greetActions button{flex:1;min-height:44px}
+ @media(max-width:655px){
+  .greetComposer{grid-template-columns:minmax(0,1fr);gap:12px}
+  #greetProof{width:min(56%,21vh)}
+  #greetText{height:8.7em}
+  .greetActions{position:sticky;bottom:0;gap:6px;background:var(--panel);box-shadow:0 0 0 6px var(--panel)}
+  .greetActions button{padding:8px 5px}
+ }
+}
+
+@media screen {
+ #backTools #greet{width:100%;padding-block:10px;font-size:15px;letter-spacing:.03em}
+ #backTools #message{font-size:16px;line-height:1.55;min-height:7.6em;resize:vertical}
+ #backTools #backWarn:empty{display:none}
+ #backTools label:has(#message){color:#cedee9;font-size:14px}
+ .feedGuide{display:flex;align-items:center;gap:17px;padding:12px 16px;background:#09232d;border:1px solid #27545d;border-radius:8px}
+ .feedDiagram{flex:0 0 84px;text-align:center}
+ .feedDiagram svg{display:block;width:100%}
+ .feedGuide strong{display:block;color:var(--mint);font-size:16px;line-height:1.5;margin-bottom:5px}
+ #dialogBody .feedGuide p{margin:3px 0;font-size:14px;line-height:1.55}
+ .sheetSettings{color:#b8d4e2;font-size:14px;line-height:1.6}
+ .flipConfirm{display:flex;align-items:center;gap:10px;border:1px solid #3dffb54f;background:#0c2c2b;border-radius:6px;padding:12px;cursor:pointer}
+ .flipConfirm input{flex-shrink:0}
+ .backCounts{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+ .backCounts label{flex:1 1 130px}.backCounts select{width:100%}
+ .driverSteps:has(.feedGuide){background:none;border:0;padding:0}
+ .driverSteps .stepOrder{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px}
+ .stepOrder select{width:100%;min-width:0}
+ #dialogBody .printModes button{padding-inline:10px;min-width:0}
+ #dialogBody .printActions #manualFirst{flex:1 1 100%}
+ #dialogBody .printActions #manualSample{flex:1 1 100%}
+ #dialogBody .printActions button{white-space:normal;min-width:0}
+ @media(max-width:480px){
+  .feedGuide{gap:10px;padding:10px}.feedDiagram{flex-basis:68px}
+  #dialogBody .feedGuide p{font-size:13px}
+  .feedGuide strong{font-size:15px}
+  .feedGuide small{font-size:11px;white-space:nowrap}
+  .driverSteps .stepOrder{grid-template-columns:minmax(0,1fr);gap:4px}
+  #dialogBody .printModes button{font-size:13px;padding-inline:5px}
+ }
+}
+
+@media screen {
+ .proofSheet{width:min(100%,31vh,310px);aspect-ratio:100/148;background:white;display:grid;place-items:center;margin:auto;overflow:hidden;color-scheme:light}
+ .proofSheet svg{width:100%;height:auto;display:block;overflow:hidden}
+ .proofSheet.insetBack svg{width:90%}
+ .demoActions{display:flex;flex-wrap:wrap;gap:8px}.demoActions button{flex:auto}
+ .proofSheet + .between{font-size:14px}
+ .proofSheet + .between button{padding:6px 11px}
+ @media(max-width:490px){.demoActions button{font-size:13px;padding:7px 5px}.demoActions #proofPrint{flex-basis:100%}}
+ @media(max-width:430px){.proofSheet + .between{font-size:13px}}
+}

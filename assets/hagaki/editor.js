@@ -302,7 +302,7 @@ function refreshNames(auto=false,scroll=false){
  if(scroll){const node=names.querySelector('.focus');if(node){const a=node.getBoundingClientRect(),b=names.getBoundingClientRect();if(a.top<b.top||a.bottom>b.bottom)names.scrollTop+=a.top-b.top-b.height/2+a.height/2}}
  $('selectAll').disabled=!view.some(r=>r.ok&&!r.checked);$('clearSel').disabled=!n;
  put('only','選択中 '+n+' 件');put('selection','選択中 '+n+' 件');
- $('print').lastChild.textContent=face==='front'?(n?'宛名を印刷　'+n+' 件':'印刷へ'):'裏面を印刷';
+ $('print').lastChild.textContent=face==='front'?(n?'宛名を印刷　'+n+' 件':'印刷へ'):'裏面だけ印刷';
  updateConfirm()
 }
 function issues(r){
@@ -386,7 +386,7 @@ function switchFace(type){
  $('app').classList.toggle('back',!a);active('frontTab',a);active('backTab',!a);
  for(const k of ['faceTools','direction','guideWrap','guideHint','nav'])show(k,a);
  show('backTools',!a);show('backHead',!a);show('selection',a);$('editor').scrollTop=0;
- $('print').lastChild.textContent=a?(selected().length?'宛名を印刷　'+selected().length+' 件':'印刷へ'):'裏面を印刷';
+ $('print').lastChild.textContent=a?(selected().length?'宛名を印刷　'+selected().length+' 件':'印刷へ'):'裏面だけ印刷';
  render()
 }
 function switchTab(t){tab=t;for(const k of ['to','from','align']){active(k+'Tab',t===k);show(k+'Pane',t===k)}$('editor').scrollTop=0}
@@ -571,6 +571,97 @@ on('makeYear',()=>{
  $('topDesign').open=true;$('editor').scrollTop=0
 });
 
+// Drafts stay inside this dialog until the user explicitly applies the text.
+{
+ const previousGreeting = new WeakMap();
+ const examples = [
+  ['repair','修理後のごあいさつ','先日は修理をご依頼いただき\nありがとうございました。\n\nその後、機械の調子はいかがですか。\n気になる音や動きがありましたら\nいつでもご連絡ください。'],
+  ['consult','ご相談へのお礼','先日はお忙しい中、お時間をいただき\nありがとうございました。\n\nお話しした内容でご不明な点があれば\nどうぞお気軽にお尋ねください。'],
+  ['thanks','日頃の感謝','いつもお力添えをいただき\nありがとうございます。\n\n皆様に支えていただいていることに\n心より感謝申し上げます。'],
+  ['newyear','年賀のごあいさつ','旧年中は大変お世話になり\n誠にありがとうございました\n\n皆様のご健勝とご多幸をお祈りし\n本年もよろしくお願い申し上げます'],
+  ['summer','暑中お見舞い','暑中お見舞い申し上げます\n\n暑い日が続いておりますが\nいかがお過ごしでしょうか。\nどうぞお体を大切にお過ごしください。'],
+  ['blank','白紙から書く','']
+ ];
+ $('greet').setAttribute('aria-haspopup','dialog');
+ on('greet',()=>{
+  const target=back, original=target.message;
+  const options=[['current','今の本文を編集',original],...examples];
+  const undo=previousGreeting.get(target);
+  if(undo && undo.after===original)options.splice(1,0,['previous','変更前の本文に戻す',undo.before]);
+  const drafts=new Map(options.map(([key,,message])=>[key,{message,note:''}]));
+  const pane=tag('section',null,'greetComposer'), fields=tag('div',null,'greetFields');
+  const kind=tag('select'),draft=tag('textarea'),note=tag('input');
+  const proof=tag('div'),error=tag('p','','warning'),count=tag('output');
+  kind.id='greetKind';draft.id='greetText';note.id='greetNote';
+  proof.id='greetProof';count.id='greetCount';error.id='greetError';
+  error.setAttribute('role','status');
+  for(const [key,label] of options)kind.add(new Option(label,key));
+  function field(label,control){
+   const title=tag('label',label);
+   title.htmlFor=control.id;
+   fields.append(title,control);
+   control.autocomplete='off'
+  }
+  field('用途に合わせて文例を選ぶ',kind);
+  field('本文',draft);
+  draft.rows=6;draft.placeholder='ここに挨拶文を書いてください';
+  field('結びに添えるひと言（任意）',note);
+  note.placeholder='例　早めにご連絡くださり助かりました。';
+  for(const control of [draft,note])control.setAttribute('aria-describedby','greetCount greetError');
+  const meter=tag('div',null,'greetMeter');
+  meter.append(count,error);fields.append(meter);
+  pane.append(fields,proof);
+  const actions=tag('div',null,'greetActions');
+  const apply=markedButton('greetApply','裏面に入れる',()=>{
+   if(target!==back||target.message!==original){
+    return notice('本文が変更されました','現在のはがきを確認し、もう一度挨拶文を開いてください。')
+   }
+   const message=check();
+   if(apply.disabled)return;
+   previousGreeting.set(target,{before:original,after:message});
+   close();
+   $('message').value=message;
+   $('message').dispatchEvent(new Event('input',{bubbles:true}));
+   status('挨拶文を裏面に入れました。見出しと署名もご確認ください。');
+   if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+  },'primary');
+  actions.append(markedButton('greetCancel','キャンセル',close),apply);
+  function check(){
+   const tail=note.value.trim();
+   let message=draft.value;
+   if(tail){
+    // Keep a closing date at the bottom of an existing New Year's greeting.
+    const date=message.match(/\n+[^\n]{0,15}元旦\s*$/);
+    const body=(date?message.slice(0,date.index):message).trimEnd();
+    message=[body,tail].filter(Boolean).join('\n\n')+(date?date[0]:'')
+   }
+   count.textContent=message.length+' / 170 字';
+   const long=message.length>170;
+   const svg=long?'':drawBack({...target,message});
+   proof.innerHTML=svg;
+   if(long)proof.textContent='文章を短くすると仕上がりが表示されます。';
+   const overflow=svg.includes('data-overflow="true"');
+   error.textContent=long?'あと'+(message.length-170)+'字減らしてください。':overflow?'文字が小さくなりすぎます。行数や文字数を減らしてください。':'';
+   apply.disabled=long||overflow||!message.trim()||message===original;
+   return message
+  }
+  let key='current';
+  function pick(){
+   const next=drafts.get(kind.value);
+   if(!next)return;
+   key=kind.value;draft.value=next.message;note.value=next.note;
+   check()
+  }
+  kind.onchange=pick;
+  draft.oninput=note.oninput=()=>{
+   drafts.set(key,{message:draft.value,note:note.value});check()
+  };
+  pick();
+  modal('挨拶文をつくる',pane,tag('small','選んだ宛先すべてに同じ本文が入ります。絵柄・見出し・署名はそのままです。'),actions);
+  kind.focus({preventScroll:true})
+ })
+}
+
 function printList(doPrint){
  const a=selected();
  if(!a.length)return notice('宛先を選んでください','印刷する相手のチェック欄を押し、住所を確認して「内容を確認して選択」を押します。');
@@ -589,15 +680,98 @@ function printList(doPrint){
   if(opt.includeSender&&sender.zip&&!/^\d{7}$/.test(zipDigits(sender.zip)))nodes.push(tag('p','差出人の郵便番号を7桁に直すか、空欄にしてください。','warning'));
   else{
    if(a.length>1)nodes.push(button('先頭の1枚だけ試し刷り',()=>printFront(a.slice(0,1))));
-   nodes.push(button('宛名面を '+a.length+' 枚印刷',()=>printFront(a),'primary'))
+   nodes.push(button('宛名面を '+a.length+' 枚プレビュー',()=>printFront(a),'primary'))
   }
  }else nodes.push(button('一覧に戻る',close,'primary'));
  modal((doPrint?'宛名面の印刷確認　':'選択した宛先　')+a.length+' 件',...nodes)
 }
 function printFront(a){
  if(!a.length||a.some(r=>!r.ok||!r.checked||!valid(r)))return notice('宛先を再確認してください','未確認の宛先は印刷できません。');
- doPrint(a.map(r=>front(r,false)))
+ doPrint(a.map(r=>front(r,false)),null,()=>{
+  const confirmed=markedButton('printedFront','宛名面を確認したので裏面へ',()=>{switchFace('back');backOnly(a.length)},'primary');
+  modal('宛名面の印刷結果を確認',tag('p','裏面も印刷するときは、宛名のインクをよく乾かしてから、はがきを裏返してください。キャンセルした場合は宛名面からやり直せます。'),
+   tag('small','今回の宛名面は '+a.length+' 枚です。裏面は1回に20枚まで印刷できます。'),
+   confirmed,button('宛名面をやり直す',()=>printFront(a)),button('ここで終了',close))
+ },()=>printList(true))
 }
+// First show the actual job, including guide removal, page order and back inset.
+// Printing is always a second, explicit action from the preview.
+function doPrint(items,reverse=null,callback=null,goBack=null){
+ let page=0;
+ const sheet=tag('div',null,'proofSheet'),nav=tag('div',null,'between');
+ const label=tag('strong');label.setAttribute('aria-live','polite');
+ const prev=markedButton('proofPrev','前へ',()=>{page--;draw()});
+ const next=markedButton('proofNext','次へ',()=>{page++;draw()});
+ nav.append(prev,label,next);
+ function draw(){
+  const svg=items[page],backSide=svg.includes('data-overflow=');
+  sheet.innerHTML=svg;
+  sheet.classList.toggle('insetBack',svg===reverse);
+  label.textContent=(backSide?'裏面':'宛名面')+'　'+(page+1)+' / '+items.length;
+  prev.disabled=page===0;next.disabled=page===items.length-1
+ }
+ draw();
+ const run=markedButton('proofPrint','印刷・PDF保存',()=>sendPrint(items,reverse,callback),'primary');
+ const buttons=tag('div',null,'demoActions');
+ buttons.append(button(goBack?'設定に戻る':'編集に戻る',goBack||close));
+ if(items[0]!==reverse&&items[1]===reverse)buttons.append(markedButton('proofSettings','印刷方法を選ぶ',()=>duplexPanel()));
+ buttons.append(run);
+ const hint=items.length>1&&items[0]!==reverse&&items[1]===reverse?'宛名面・裏面の順です。実際に印刷する場合は印刷画面で「自動両面・長辺とじ」を選びます。':'片面印刷・1部で印刷します。';
+ modal('印刷プレビュー',sheet,nav,tag('small',hint+' 用紙は、はがき 100 × 148 mm。印刷画面には全 '+items.length+' ページが渡ります。'),buttons)
+}
+
+;
+// Browser print dialogs also fire afterprint on cancellation. Keep the two
+// faces as separate jobs, and require the user to inspect the physical sheet.
+function feedGuide(face,turn=false){
+ const frontSide=face==='front', side=frontSide?'宛名面':'裏面（挨拶文）';
+ const row=tag('div',null,'feedGuide');
+ const icon=tag('div',null,'feedDiagram');
+ icon.setAttribute('aria-hidden','true');
+ icon.innerHTML='<svg viewBox="0 0 100 118" fill="none"><path d="M5 27v86h90V27" stroke="#7ca0b6" stroke-width="2"/><rect x="22" y="21" width="56" height="83" rx="2" fill="#fffef9"/>'+
+  (frontSide?'<circle cx="50" cy="44" r="11" fill="#e4a555"/><path d="M31 59 Q40 44 50 54 T70 56V60H31" fill="#336a63"/><path d="M32 70H68M32 78H66M32 86H54" stroke="#506070" stroke-width="2"/>':
+  '<path d="M29 28H37V39H29Z" stroke="#cc6157"/><path d="M44 30h29" stroke="#d56a61" stroke-dasharray="3 1" stroke-width="5"/><path d="M66 41V78M60 41V65M49 48V88M44 48V79M33 69V95" stroke="#193846" stroke-width="2"/>')+
+  '<text x="50" y="14" text-anchor="middle" fill="#96f4d9" font-size="12" font-weight="600">奥</text></svg>';
+ const text=tag('div');
+ text.append(tag('strong',side+'を下にする'),tag('p',turn?'インクが乾いたら、上下を変えずに左右に裏返します。':'上段カセットの中央に縦向きで置きます。'),
+ tag('p','郵便番号欄のある短辺を奥に。'+(frontSide?'絵柄の面が上です。':'宛名面が上です。')));
+ icon.append(tag('small','上から見た図'));
+ row.append(icon,text);
+ return row
+}
+function sheetSettings(){
+ return tag('p','MG6330 上段カセット　｜　はがき 100 × 148 mm、縦、片面、等倍、1部。余白なし、ヘッダー・フッターなし。用紙の種類は印刷する面に合わせます。','sheetSettings')
+}
+function backOnly(sheets=1){
+ if(!checkBack())return;
+ const n=selected().length;
+ const picker=tag('select');picker.id='backCopies';
+ for(let i=1;i<=20;i++)picker.add(new Option(i+' 枚',String(i)));
+ picker.value=String(Math.min(20,sheets));
+ const label=tag('label','今回の枚数');label.append(picker);
+ const controls=tag('div',null,'backCounts');controls.append(label);
+ if(n>1&&n<=20)controls.append(button('選択中の '+n+' 枚に合わせる',()=>{picker.value=String(n);update()}));
+ const preview=markedButton('backOnlyProof','',async()=>{
+  if(preview.disabled)return;
+  const design=back,epoch=photoGeneration,quantity=Number(picker.value);
+  if(!Number.isInteger(quantity)||quantity<1||quantity>20)return;
+  preview.disabled=true;
+  try{
+   await decodePictures(design);
+   if(!dlg.open||!body.contains(preview)||design!==back||epoch!==photoGeneration)return;
+   const reverse=drawBack(back);
+   doPrint(Array(quantity).fill(reverse),reverse,null,()=>backOnly(quantity))
+  }catch{if(body.contains(preview))notice('画像を印刷できません','使用する画像を入れ直してください。')}
+  finally{preview.disabled=false}
+ },'primary');
+ function update(){preview.textContent='裏面 '+picker.value+' 枚をプレビュー'}
+ picker.onchange=update;update();
+ modal('裏面だけ印刷',tag('b',back.label||'無題'),tag('p','宛名を印刷済みの場合は、乾かしてから裏返してください。宛先を選ばずに印刷できます。'),
+  feedGuide('back'),controls,tag('small','まず1枚で向きを確認してください。指定した枚数分のページを作るので、印刷画面は1部のままにします。'),
+  sheetSettings(),preview,button('宛名面も印刷する',duplexPanel))
+}
+
+;
 // The browser supplies ordered 100 x 148 mm pages. The operating system
 // and the Canon driver control the actual sheet feed and duplex setting.
 function checkBack(){
@@ -618,7 +792,7 @@ function decodePictures(design){
  }))
 }
 let afterJob=null;
-function doPrint(items,reverse=null,callback=null){
+function sendPrint(items,reverse=null,callback=null){
  const area=$('printArea'),templates=new Map();
  area.replaceChildren();afterJob=callback;
  for(const svg of items){
@@ -636,7 +810,7 @@ window.addEventListener('afterprint',()=>{
  const fn=afterJob;afterJob=null;
  if(fn&&!dlg.open)fn()
 });
-function duplexPanel(){
+function duplexPanel(quick=false){
  const all=selected();
  if(!all.length)return modal('両面印刷の準備',tag('p','宛先のチェック欄で内容を確認し、印刷する相手を選んでください。'),
   button('宛先を選ぶ',()=>{close();switchFace('front');switchTab('to');$('book').scrollIntoView({block:'nearest'})},'primary'));
@@ -647,8 +821,8 @@ function duplexPanel(){
  const title=tag('b',back.label||'無題'),tally=tag('small'),first=tag('span');
  ident.append(title,tally,first);lead.append(covers,ident);
  const modes=tag('div',null,'switch printModes');
- const automatic=markedButton('autoMode','自動両面',()=>paint(false)),manual=markedButton('manualMode','手動で2回',()=>paint(true));
- modes.append(automatic,manual);
+ const automatic=markedButton('autoMode','自動両面',()=>switchMode(false)),manual=markedButton('manualMode','手動で2回',()=>switchMode(true));
+ modes.append(manual,automatic);
  const batches=tag('div',null,'grid'),from=tag('select'),count=tag('select');
  from.id='batchStart';count.id='batchCount';
  const rangeField=(text,input)=>{const label=tag('label',text);label.append(input);batches.append(label)};
@@ -658,50 +832,77 @@ function duplexPanel(){
  showList.append(caption,names);
  const setup=tag('section',null,'driverSteps'),actions=tag('section',null,'printActions');
  const settings=tag('details',null,'printDetails');
- settings.append(tag('summary','Windows・Mac の印刷設定'),
+ settings.append(tag('summary','Windows・Mac の自動両面設定'),
   tag('p','Windows　システムの印刷画面で Canon のプロパティを開き、「ページ設定」で「両面印刷」「自動」をオンにします。印刷領域は「等倍で印刷する」。'),
   tag('p','Mac　詳細を表示し「両面印刷ととじしろ」で「両面印刷」を選びます。AirPrint などで選べない場合は「手動で2回」を使います。'),
   tag('p','両面の設定は印刷画面で行います。1ページ／面、1部、正順、ヘッダーとフッターなし、ブラウザーの余白なし。ドライバーのフチなし印刷はオフ。'),
   tag('small','自動は通常の郵便はがき用です。インクジェット紙・光沢紙は手動で、各面に合った用紙の種類を選びます。普通紙を切って給紙しないでください。'));
- let hand=false,list=[],busy=false;
- const job=async(mode,test=false)=>{
+ let hand=quick!==true,list=[],busy=false;
+ const order=tag('select');order.id='sideOrder';
+ order.add(new Option('裏面から（キヤノン推奨）','back'));
+ order.add(new Option('宛名面から','front'));
+ order.onchange=()=>paint(hand);
+ const orderLabel=tag('label','刷る順番','stepOrder');orderLabel.append(order);
+ const sideName=mode=>mode==='front'?'宛名面':'裏面';
+ function switchMode(next){
+  if(hand===next)return;
+  hand=next;collect(Number(count.value))
+ }
+ function finish(run,start,again){
+  const next=start+run.length;
+  const bottom=tag('div',null,'printActions');
+  bottom.append(button('同じ面をやり直す',again),button('編集に戻る',close));
+  if(next<all.length)bottom.append(markedButton('nextBatch',(next+1)+' 件目から続ける',()=>{
+   from.value=String(next);display();collect()
+  },'primary'));
+  modal('印刷結果の確認',tag('p',run.length+' 枚の仕上がりを確認してください。印刷をキャンセルしたときは、同じ面をやり直せます。'),bottom)
+ }
+ // Each step keeps the exact same recipient slice. Do not advance after
+ // closing the OS dialog unless the user explicitly confirms the flip.
+ function flip(run,start,firstSide,token){
+  const second=firstSide==='front'?'back':'front';
+  const check=tag('input');check.type='checkbox';check.id='turned';
+  const label=tag('label',null,'flipConfirm');
+  label.append(check,document.createTextNode(sideName(firstSide)+'の印刷を確認し、乾かして裏返した '+run.length+' 枚をセットしました'));
+  const retry=()=>job(firstSide,run,start,1,token);
+  const next=markedButton('manualSecond','② '+sideName(second)+' '+run.length+' 枚をプレビュー',()=>{
+   if(check.checked)job(second,run,start,2,token,()=>flip(run,start,firstSide,token))
+  },'primary');
+  next.disabled=true;check.onchange=()=>{next.disabled=!check.checked};
+  modal('はがきを裏返す',tag('p','① '+sideName(firstSide)+'を印刷できたら、同じはがきを上段カセットの中央に戻します。'),
+   feedGuide(second,true),sheetSettings(),label,next,
+   button('キャンセルしたので①をやり直す',retry),button('ここで終了',close))
+ }
+ const job=async(mode,run=list.slice(),start=Number(from.value),step=0,token=photoGeneration,goBack=display)=>{
   if(busy)return;
-  const run=test?list.slice(0,1):list;
-  if(!run.length||run.some(r=>!valid(r)||!r.checked||!r.ok||!book.includes(r)))return notice('宛先を再確認してください','確認した宛先を選び直してください。');
+  const validSet=()=>token===photoGeneration&&run.length&&run.every(r=>valid(r)&&r.checked&&r.ok&&book.includes(r));
+  if(!validSet())return notice('宛先を再確認してください','はがきと選択中の宛先を確認し、もう一度やり直してください。');
   busy=true;
-  const token=photoGeneration;
+  const current=body.firstElementChild;
   try{
    if(mode!=='front')await decodePictures(back);
-   if(!dlg.open||!body.contains(actions)||token!==photoGeneration)return;
+   if(!dlg.open||body.firstElementChild!==current||!validSet())return;
    const pages=[];
    for(const r of run){
     if(mode!=='back')pages.push(front(r,false));
     if(mode!=='front')pages.push(reverse)
    }
    doPrint(pages,reverse,()=>{
-    if(photoGeneration!==token||run.some(r=>!r.checked||!r.ok))return;
-    if(mode==='back'||test||(+from.value+run.length<all.length)){
-     // Closing a print dialog can also mean cancel. Never mark a sheet sent.
-     display();
-     if(mode==='back'){
-      actions.prepend(tag('small','裏面の印刷が完了したら、乾かしてから②へ進んでください。キャンセルした場合は①を再実行できます。'))
-     }else{
-      const next=+from.value+run.length;
-      if(next<all.length)actions.prepend(button('印刷できたので '+(next+1)+' 件目から続ける',()=>{from.value=String(next);collect();dlg.scrollTop=0}));
-      actions.prepend(tag('small','用紙の向きと印刷結果をご確認ください。キャンセルした場合は同じ範囲でやり直せます。'))
-     }
-    }
-   })
+    if(!validSet())return;
+    if(step===1)flip(run,start,mode,token);
+    else finish(run,start,()=>job(mode,run,start,step,token,goBack))
+   },goBack)
   }catch{notice('画像を印刷できません','裏面の写真や上部の画像を入れ直してください。')}
   finally{busy=false}
  };
  function paint(next){
   hand=next;
+  settings.hidden=hand;settings.open=false;
   active('autoMode',!hand);active('manualMode',hand);
   const n=list.length,firstPage=front(list[0],false);
   const a=tag('div'),b=tag('div',null,'insetBack');
   a.innerHTML=firstPage;b.innerHTML=reverse;
-  covers.replaceChildren(...(hand?[b,a]:[a,b]));
+  covers.replaceChildren(...(hand&&order.value==='back'?[b,a]:[a,b]));
   tally.textContent='選択 '+all.length+' 件のうち '+(+from.value+1)+'〜'+(+from.value+n)+' 件目';
   first.textContent='先頭　'+titleOf(list[0]);
   const caution=list.filter(r=>issues(r)||r.group==='香典記録').length;
@@ -716,43 +917,44 @@ function duplexPanel(){
   }
   showList.classList.toggle('attention',!!caution);
   if(list.some(r=>r.group==='香典記録'))showList.open=true;
-  setup.replaceChildren(tag('strong','Canon PIXUS MG6330　｜　上段カセット'),
-   tag('p',hand?'① 裏面を下にして印刷。よく乾かし、② 宛名面を下にして再セットします。どちらも郵便番号欄を奥に、中央に縦置きします。':
-    '通常の郵便はがき用。宛名面を下、郵便番号欄を奥にして中央に縦置きします。'),
-   tag('p',hand?'2回とも片面印刷。はがき 100 × 148 mm、縦、等倍、1部。印刷面に合わせて用紙の種類を選びます。':
-    '印刷画面でサイズ・種類とも「はがき」。縦・自動両面・長辺とじ・とじしろ 0 mm・等倍を選びます。'),
-   tag('small','100 × 148 mm　／　宛名は実寸、裏面は余白付き。'+(hand?'最初は1枚で向きを確認してください。':'宛名 → 裏面の順に '+n*2+' ページ。フチなしはオフ。')));
-  if(Math.abs(opt.dx)>1||Math.abs(opt.dy)>1)setup.append(tag('p','印刷位置を調整中です。用紙の端の文字切れにご注意ください。','warning'));
   actions.replaceChildren();
   if(hand){
-   actions.append(markedButton('manualBack','① 裏面を '+n+' 枚印刷',()=>job('back'),'primary'),markedButton('manualFront','② 宛名面を '+n+' 枚印刷',()=>job('front')))
+   const face=order.value,second=face==='front'?'back':'front';
+   setup.replaceChildren(orderLabel,feedGuide(face),tag('strong','① '+sideName(face)+'　　② 裏返して'+sideName(second)),sheetSettings(),
+    tag('small','まず1枚で向きを確認してください。インクを乾かしてから、画面の案内に沿って裏返します。1回20枚まで。'));
+   if(n>1)actions.append(markedButton('manualSample','先頭の1枚で両面を試す',()=>job(face,list.slice(0,1),Number(from.value),1)));
+   actions.append(markedButton('manualFirst','① '+sideName(face)+' '+n+' 枚をプレビュー',()=>job(face,list.slice(),Number(from.value),1),'primary'));
   }else{
-   if(n>1)actions.append(markedButton('autoTest','先頭の1枚を試し刷り',()=>job('auto',true)));
-   actions.append(markedButton('autoPrint','両面 '+n+' 枚の印刷画面へ',()=>job('auto'),'primary'))
+   setup.replaceChildren(tag('strong','Canon PIXUS MG6330　｜　上段カセット'),
+    tag('p','通常の郵便はがき用。宛名面を下、郵便番号欄を奥にして中央に縦置きします。'),
+    tag('p','印刷画面でサイズ・種類とも「はがき」。縦・自動両面・長辺とじ・とじしろ 0 mm・等倍を選びます。'),
+    tag('small','100 × 148 mm　／　宛名面・裏面の順に '+n*2+' ページ。フチなしはオフ。'));
+   if(n>1)actions.append(markedButton('autoTest','先頭の1枚を試し刷り',()=>job('auto',list.slice(0,1))));
+   actions.append(markedButton('autoPrint','両面 '+n+' 枚をプレビュー',()=>job('auto'),'primary'))
   }
+  if(Math.abs(opt.dx)>1||Math.abs(opt.dy)>1)setup.append(tag('p','印刷位置を調整中です。用紙の端の文字切れにご注意ください。','warning'));
  }
- function collect(){
+ function collect(previous){
   count.replaceChildren();
-  for(let n=1;n<=Math.min(40,all.length-Number(from.value));n++)count.add(new Option(n+' 枚',String(n)));
-  count.selectedIndex=count.length-1;pick()
+  for(let n=1;n<=Math.min(hand?20:40,all.length-Number(from.value));n++)count.add(new Option(n+' 枚',String(n)));
+  count.selectedIndex=previous?Math.min(previous,count.length)-1:count.length-1;pick()
  }
  function pick(){
   list=all.slice(+from.value,+from.value+Number(count.value));paint(hand)
  }
  function display(){
-  modal('両面印刷',lead,modes,setup,...(all.length>1?[batches]:[]),showList,settings,actions);
+  modal('両面印刷',lead,modes,...(all.length>1?[batches]:[]),showList,setup,actions,settings);
   if(count.length)paint(hand)
  }
- from.onchange=collect;count.onchange=pick;
- display();collect();
+ from.onchange=()=>collect();count.onchange=pick;
+ display();collect();if(quick===true&&all.length<=40)job('auto');
 }
-on('duplex',duplexPanel);
+on('duplex',()=>duplexPanel());
 
 on('selection',()=>printList(false));
 on('print',()=>{
  if(face==='front')return printList(true);
- if(!checkBack())return;
- modal('裏面を印刷',tag('b',back.label),tag('p','裏面を1ページ用意します。印刷画面の部数を必要な枚数にします。両面を印刷する場合は「両面印刷」を使ってください。'),tag('p','選択中の宛先 '+selected().length+' 件。用紙は「はがき」、余白なし、倍率100％です。','notice'),button('宛名と一緒に両面印刷',duplexPanel),button('裏面の印刷画面へ',()=>doPrint([drawBack(back)]),'primary'))
+ backOnly()
 });
 function download(blob,filename){
  const url=URL.createObjectURL(blob),a=tag('a',filename,'csvLink');
@@ -1039,9 +1241,9 @@ fileInput('atdFile',async f=>{
 });
 on('help',()=>modal('はがき日和の使い方',
  tag('p','① リストの名前を押すと宛名面の見本が切り替わります。チェック欄で内容を確認して選択します。名前が決まらない場合は確認メモを参照し、入力してください。'),
- tag('p','② 上のはがき一覧で文面を選ぶか「新規」から作ります。「裏面」で写真・文面を編集できます。宛先はどの文面でも同じ選択を使います。'),
+ tag('p','② 「裏面」の「挨拶文をつくる」で文例を選ぶか、白紙から書きます。「裏面に入れる」で反映します。文面は選んだ宛先に共通です。'),
  tag('p','裏面の「上部のデザイン」で文字、羊の絵、干支の印、画像を追加できます。年賀状は追加ボタンで別のはがきとして作れます。'),
- tag('p','③ 「両面印刷」で宛先と裏面を確認し、まず1枚で試します。MG6330の自動両面設定がない場合は「手動で2回」に切り替えます。'),
+ tag('p','③ 宛名を刷ってある場合は「裏面だけ印刷」。両面とも刷る場合は「手動で両面」で順番を選びます。まず1枚で試し、乾かしてから裏返します。MG6330の自動両面にも切り替えられます。'),
  tag('p','④ 「保存」から今のはがきを .hagaki で端末に残せます。次回は「開く」から選びます。アプリごと保存した HTML は直接開けます。','notice'),
  tag('p','「見積CSV」で顧客名と敬称を取り込めます。郵送先を別に確認し、送ってよい相手だけ選んでください。差出人には会社サイトの情報を利用できます。'),
  tag('p','オンライン版は見積もりアプリのログインを共用し、表示中は30秒ごとに取引先を確認します。住所録、差出人、写真・文面は同じ管理者アカウントに自動保存されます。'),
