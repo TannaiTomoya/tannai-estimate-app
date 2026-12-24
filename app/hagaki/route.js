@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { getCompany } from "@/lib/company";
 import { hagakiClient } from "@/lib/hagaki-server";
 
 export const dynamic = "force-dynamic";
@@ -38,5 +39,10 @@ export async function GET() {
     "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'",
   ].join("; ");
   assets ??= shell();
-  return new Response((await assets).replaceAll("__NONCE__", nonce), { headers });
+  // Keep company data out of the cached template and the public demo.
+  const tel = getCompany().tel.normalize("NFKC").replace(/^(?:tel|電話)\s*[:：]?\s*/i, "").trim();
+  const officePhone = /^[0-9()+ .ー−–-]{1,32}$/.test(tel) ? tel : "";
+  const page = (await assets).replaceAll("__NONCE__", nonce)
+    .replace('"business":true,"book":[', () => '"business":true,"officePhone":' + JSON.stringify(officePhone) + ',"book":[');
+  return new Response(page, { headers });
 }

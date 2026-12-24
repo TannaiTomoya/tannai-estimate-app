@@ -2268,7 +2268,18 @@ THE SOFTWARE.
     }
     return Math.max(.5,count);
   }
-  function layout(vertical) {
+  // On either layout, keep phone digits together just above the return ZIP.
+  function phoneLine(value) {
+    const phone = clean(value).normalize('NFKC');
+    if(!phone) return '';
+    const label = /^(?:tel|電話|☎)/i.test(phone) ? phone : 'TEL '+phone;
+    const count = units(label,false);
+    const size = Math.min(3.05,32/count);
+    return '<text x="5.5" y="132" font-family="'+sans+'" font-size="'+number(size)+
+      '" textLength="'+number(size*count)+'" lengthAdjust="spacingAndGlyphs" dominant-baseline="central">'+
+      escape(label)+'</text>';
+  }
+  function layout(vertical,phone) {
     let out = '';
     // Older Windows address books often use half-width kana. Compose their
     // voicing marks and use upright Japanese glyphs in vertical composition.
@@ -2327,7 +2338,9 @@ THE SOFTWARE.
     }
     return (r,s)=>{
       recipient(r);
+      if(phone) out += '<g transform="translate(0 -2)">';
       sender(s);
+      if(phone) out += '</g>'+phone;
       return out;
     };
   }
@@ -2338,7 +2351,7 @@ THE SOFTWARE.
       '<g transform="translate('+offset(options.dx)+' '+offset(options.dy)+')">'+
       zip(r.zip,toX,toY,5.65)+zip(s.zip,fromX,fromY,3.55)+
       '<g fill="#141414" font-family="'+mincho+'" xml:space="preserve">'+
-      layout(options.vertical!==false)(r,s)+'</g></g></svg>';
+      layout(options.vertical!==false,phoneLine(sender?.phone))(r,s)+'</g></g></svg>';
   };
 })();
 
@@ -2596,7 +2609,70 @@ THE SOFTWARE.
     }
     return result;
   }
-  function layout(title,body,signature,size,scale){
+  // All coordinates are millimetres from the top left of the physical stock.
+  // A pre-printed card is a separate output path: never emit existing artwork.
+  function noteOptions(src={}){
+    const val=(k,min,max,def)=>typeof src[k]==='number'&&Number.isFinite(src[k])?Math.min(max,Math.max(min,src[k])):def;
+    const w=val('noteW',12,86,35),h=val('noteH',12,134,56);
+    return {noteMode:src.noteMode===true,vertical:src.vertical===true,noteVertical:src.noteVertical!==false,
+      noteX:val('noteX',7,93-w,14),noteY:val('noteY',7,141-h,73),noteW:w,noteH:h,
+      noteSize:val('noteSize',2.5,6,3.25),noteText:typeof src.noteText==='string'?src.noteText.slice(0,170):
+        '旧年中はお力添えをいただき\nありがとうございました\n本年もよろしくお願いいたします'};
+  }
+  window.postcardNoteOptions=noteOptions;
+  const fontJP='Yu Mincho, YuMincho, Hiragino Mincho ProN, BIZ UDPMincho, Noto Serif CJK JP, MS Mincho, serif';
+  function columns(value,capacity){
+    const out=[];
+    for(const para of value.normalize('NFC').split('\n')){
+      const chars=Array.from(para);
+      if(!chars.length)out.push([]);
+      for(let start=0;start<chars.length;){
+        let end=Math.min(chars.length,start+Math.max(1,capacity));
+        if(end<chars.length)while(end>start+1&&(noStart.test(chars[end])||noEnd.test(chars[end-1])))end--;
+        out.push(chars.slice(start,end));start=end;
+      }
+    }
+    return out;
+  }
+  function columnInk(cols,right,y,fs){
+    // Per-glyph positions survive browser printing, PNG export and PDF output.
+    let result='<g data-flow="vertical" text-anchor="middle" font-size="'+n(fs)+'">';
+    cols.forEach((col,i)=>{
+      const x=right-fs*(.58+i*1.56);
+      col.forEach((c,j)=>{
+        if(!c.trim())return;
+        const dot=/^[、。，．,.]$/.test(c),small=/^[っぁぃぅぇぉゃゅょァィゥェォッャュョ]$/.test(c);
+        const cx=n(x+fs*(dot?.43:small?.09:0));
+        const cy=n(y+fs*(.60+j*1.09-(dot?.43:small?.09:0)));
+        const turn=/^[ー～〜…‥（）()「」『』【】［］〈〉《》〔〕＝—―－–-]$/.test(c);
+        result+='<text x="'+cx+'" y="'+n(cy+fs*.36)+'"'+(turn?' transform="rotate(90 '+cx+' '+cy+')"':'')+'>'+escape(c)+'</text>';
+      });
+    });
+    return result+'</g>';
+  }
+  function noteSvg(config){
+    const o=noteOptions(config),fs=o.noteSize,x=o.noteX,y=o.noteY,w=o.noteW,h=o.noteH;
+    const text=clean(o.noteText);
+    let body='',over=false;
+    if(o.noteVertical){
+      const cols=columns(text,Math.floor((h/fs-.14)/1.09));
+      const maxCols=Math.max(0,Math.floor((w/fs-1.16)/1.56)+1);
+      over=cols.length>maxCols||h<fs*1.23;
+      body=columnInk(cols.slice(0,maxCols),x+w,y,fs);
+    }else{
+      const rows=lines(text,fs,fs*.03,w-.32*fs);
+      const maxRows=Math.max(0,Math.floor((h/fs-1.25)/1.55)+1);
+      over=rows.length>maxRows;
+      body='<g data-flow="horizontal" font-size="'+n(fs)+'" letter-spacing="'+n(fs*.03)+'">';
+      rows.slice(0,maxRows).forEach((row,i)=>{
+        if(row)body+='<text xml:space="preserve" x="'+n(x+.12*fs)+'" y="'+n(y+fs*(.99+i*1.55))+'">'+escape(row)+'</text>';
+      });
+      body+='</g>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="148mm" viewBox="0 0 100 148" lang="ja" xml:lang="ja" role="img" aria-label="余白に追い刷りする挨拶文" data-stock="true" data-overflow="'+over+'" font-family="'+fontJP+'" fill="#151515">'+body+'</svg>';
+  }
+
+  function layout(title,body,signature,size,scale,vertical,available){
     let y=0, divider=0,overflow=false;
     const blocks=[];
     function add(str,kind,sz,tracking,leading,width,min){
@@ -2618,11 +2694,26 @@ THE SOFTWARE.
     const longestTitle=Math.max(0,...title.split('\n').map(t=>Array.from(t).length));
     const head=longestTitle<=10?6.9:longestTitle<=15?Math.min(6.3,74/longestTitle):5.4;
     add(title,'title',head,longestTitle<=8?.14:.045,1.56,84,3.3);
-    add(body,'body',size,.032,1.68,79,2.6);
+    if(vertical&&body){
+      const fs=size*scale;
+      const signSize=Math.max(3.25,Math.min(4,size*.91))*scale;
+      const signRows=signature?lines(signature,signSize,signSize*.028,76).length:0;
+      const reserved=signRows?signSize*(1.12+(signRows-1)*1.58)+5.6*scale:0;
+      if(y){divider=y+3.25*scale;y+=7.8*scale}
+      const room=available-y-reserved;
+      const limit=Math.max(1,Math.floor((room/fs-.14)/1.09));
+      const cols=columns(body,limit);
+      const width=(1.16+1.56*(cols.length-1))*fs;
+      if(fs<2.6||width>80)overflow=true;
+      blocks.push({kind:'verticalBody',cols,fs,x:50+Math.min(80,width)/2,top:y});
+      y+=(Math.max(1,...cols.map(c=>c.length))*1.09+.14)*fs;
+      if(width>80)y=Math.max(y,available*(width/80));
+    }else add(body,'body',size,.032,1.68,79,2.6);
     add(signature,'signature',Math.max(3.25,Math.min(4,size*.91)),.028,1.58,76,2.6);
     return {y,divider,blocks,overflow};
   }
   window.drawBack=function drawBack(config={}){
+    if(config.noteMode===true)return noteSvg(config);
     const theme=['ayame','plum','plain','photo'].includes(config.theme)?config.theme:'ayame';
     const hasPlant=theme==='ayame'||theme==='plum', blue=theme==='ayame';
     const paper=blue?'#fbfaf4':theme==='plum'?'#fff9ef':'#ffffff';
@@ -2667,14 +2758,14 @@ THE SOFTWARE.
     let scale=1,set;
     for(const requested of size>4.5?[size,4.5]:[size]){
       scale=1;
-      set=layout(title,body,signature,requested,scale);
+      set=layout(title,body,signature,requested,scale,config.vertical===true,available);
       for(let i=0;i<24 && set.y>available;i++){
         scale*=Math.max(.8,Math.min(.97,Math.sqrt(available/set.y)));
-        set=layout(title,body,signature,requested,scale);
+        set=layout(title,body,signature,requested,scale,config.vertical===true,available);
       }
       if(set.y>available){
         scale*=available/set.y*.98;
-        set=layout(title,body,signature,requested,scale);
+        set=layout(title,body,signature,requested,scale,config.vertical===true,available);
       }
       if(!set.overflow)break;
     }
@@ -2709,6 +2800,9 @@ THE SOFTWARE.
     }
     for(const block of set.blocks){
       const {kind,rows,fs,spacing,leading,x,position,top:dy}=block;
+      if(kind==='verticalBody'){
+        art+='<g fill="'+color+'">'+columnInk(block.cols,x,y0+dy,fs)+'</g>';continue;
+      }
       const c=kind==='title'?accent:color;
       const z=fs<1?20:1;
       art+='<g fill="'+c+'" font-size="'+n(fs*z)+'" letter-spacing="'+n(spacing*z)+'" text-anchor="'+position+'"'+(z===1?'':' transform="scale(.05)"')+'>';

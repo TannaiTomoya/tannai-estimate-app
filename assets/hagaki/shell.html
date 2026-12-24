@@ -33,7 +33,7 @@
 <label id="guideWrap"><input id="guide" type="checkbox" checked> 印刷ガイド</label><span id="backHead" hidden>裏面の仕上がり</span>
 </div>
 <div id="stage"><div id="paper" role="img" aria-label="はがきのプレビュー"></div></div>
-<div class="caption">はがき　<span class="metric">100 × 148 mm</span> <span id="guideHint">　・　赤い枠は印刷されません</span></div>
+<div class="caption">はがき　<span class="metric">100 × 148 mm</span> <span id="noteHint" hidden>・ 青い枠は印刷されません</span><span id="guideHint">　・　赤い枠は印刷されません</span></div>
 <div class="nav" id="nav"><button id="prev" data-ico="left" aria-label="前の宛先"></button><span id="position"></span><button id="next" data-ico="right" aria-label="次の宛先"></button></div>
 </section>
 <section id="editor" class="pane">
@@ -47,19 +47,38 @@
 <button id="choose" class="fill primary"></button>
 <div class="between"><button class="text" id="undo">編集を元に戻す</button><button id="remove" class="text danger">この1件を外す</button></div>
 </div>
-<div id="fromPane" class="form" hidden><h2>差出人</h2><p>宛名面の左下に、全員共通で表示します。空欄の項目は印刷されません。</p><button id="companyFill" class="fill" data-ico="office">丹内建機サービスの情報を入力</button><div id="senderFields" class="grid"></div><label class="check"><input type="checkbox" id="includeSender" checked> 差出人を印刷する</label></div>
+<div id="fromPane" class="form" hidden><h2>差出人</h2><p>宛名面の左下に共通で表示します。電話番号は郵便番号の上に横書きで入ります。不要なときは空欄にしてください。</p><button id="companyFill" class="fill" data-ico="office">丹内建機サービスの情報を入力</button><div id="senderFields" class="grid"></div><label class="check"><input type="checkbox" id="includeSender" checked> 差出人を印刷する</label></div>
 <div id="alignPane" class="form" hidden><h2>印刷位置の調整</h2><p>宛名面の文字全体を移動します。郵便番号の枠に合わせて、まず1枚だけ試し刷りしてください。</p><div class="grid"><label>左右（mm）<input type="number" id="dx" value="0" min="-5" max="5" step="0.5"></label><label>上下（mm）<input type="number" id="dy" value="0" min="-5" max="5" step="0.5"></label></div><small>正の数で右・下、負の数で左・上に移動します。</small><button id="zero">位置をリセット</button></div>
 </div>
 <div id="backTools" class="form" hidden>
 <div class="between"><h2>裏面をつくる</h2><button type="button" id="makeYear">年賀状を追加</button></div>
 <label>はがきの名前<input id="cardName" maxlength="44"></label>
+<div id="stockMode" class="switch sm" role="group" aria-label="裏面の用紙">
+<button id="designMode" type="button">通常の裏面</button><button id="noteMode" type="button">余白に追い刷り</button>
+</div>
+<div id="notePanel" hidden>
+ <strong>絵柄入りはがき用</strong>
+ <p>挨拶文だけを原寸で印刷します。枠をドラッグして、絵柄に重ならない位置に合わせてください。</p>
+ <div class="between"><label for="notePreset">枠の位置</label>
+  <select id="notePreset"><option value="left">左下の余白</option><option value="right">右下の余白</option><option value="base">下の中央</option><option value="center">中央</option><option value="custom" disabled>調整済み</option></select>
+ </div>
+ <div class="grid">
+  <label>左から（mm）<input id="noteX" type="number" min="7" step="0.5"></label>
+  <label>上から（mm）<input id="noteY" type="number" min="7" step="0.5"></label>
+  <label>幅（mm）<input id="noteW" type="number" min="12" max="86" step="0.5"></label>
+  <label>高さ（mm）<input id="noteH" type="number" min="12" max="134" step="0.5"></label>
+ </div>
+ <label>文字の大きさ <output id="noteSizeVal"></output><input id="noteSize" type="range" min="2.5" max="6" step="0.25"></label>
+ <small>枠は印刷されません。別紙で試し刷りし、実物に重ねて位置を確認してください。</small>
+</div>
 <button type="button" class="fill primary" id="greet">挨拶文をつくる</button>
-<label>見出し<input id="title" maxlength="26"></label><label>挨拶文<textarea id="message" rows="4" maxlength="170"></textarea></label>
-<label>署名<textarea id="signature" rows="2" maxlength="50"></textarea></label>
-<label>本文の大きさ <output id="sizeVal"></output><input id="size" type="range" min="3" max="6" step="0.25"></label>
-<button class="text" id="clearText">見出し・本文・署名を消す</button>
+<label class="designOnly">見出し<input id="title" maxlength="26"></label><label><span id="messageName">挨拶文</span><textarea id="message" rows="4" maxlength="170"></textarea></label>
+<button class="text stockOnly" id="useDesignMessage">通常の挨拶文をコピー</button>
+<label class="designOnly">署名<textarea id="signature" rows="2" maxlength="50"></textarea></label>
+<label class="designOnly">本文の大きさ <output id="sizeVal"></output><input id="size" type="range" min="3" max="6" step="0.25"></label>
+<button class="text designOnly" id="clearText">見出し・本文・署名を消す</button>
 <p class="warning" id="backWarn"></p>
-<details id="topDesign" open><summary>上部のデザイン</summary>
+<details class="designOnly" id="topDesign" open><summary>上部のデザイン</summary>
 <div class="topFields">
 <label>絵柄<select id="topArt"><option value="none">なし</option><option value="sheep">未年の羊と日の出</option><option value="stamp">干支の印と年号</option><option value="blossom">紅梅と金雲</option><option value="image">自分の画像・ロゴ</option></select></label>
 <label id="yearRow" hidden>年と干支<select id="topYear"></select></label>
@@ -70,10 +89,10 @@
 <label>配置<select id="topAlign"><option value="middle">中央</option><option value="start">左寄せ</option><option value="end">右寄せ</option></select></label>
 <label class="wide">大きさ <output id="topScale"></output><input type="range" min="4" max="12" step=".5" id="topSize"></label>
 </div></div></details>
-<button id="old" class="text" data-ico="folder">宛名職人の裏面（.atd）を開く</button><label>デザイン<select id="theme"><option value="ayame">あやめ</option><option value="plum">紅梅</option><option value="plain">白紙</option><option value="photo">写真・原稿</option></select></label>
-<div class="row"><button id="photo" class="fill" data-ico="picture">写真を選ぶ</button><button id="clearPhoto">外す</button></div>
-<label id="fitWrap" hidden>写真の表示<select id="fit"><option value="contain">全体を表示</option><option value="cover">枠いっぱいに拡大</option></select></label>
-<small>JPEG・PNG・WebP に対応。「写真・原稿」で文字をすべて消すと、裏面全体に画像を置けます。</small>
+<button id="old" class="text designOnly" data-ico="folder">宛名職人の裏面（.atd）を開く</button><label class="designOnly">デザイン<select id="theme"><option value="ayame">あやめ</option><option value="plum">紅梅</option><option value="plain">白紙</option><option value="photo">写真・原稿</option></select></label>
+<div class="row designOnly"><button id="photo" class="fill" data-ico="picture">写真を選ぶ</button><button id="clearPhoto">外す</button></div>
+<label class="designOnly" id="fitWrap" hidden>写真の表示<select id="fit"><option value="contain">全体を表示</option><option value="cover">枠いっぱいに拡大</option></select></label>
+<small class="designOnly">JPEG・PNG・WebP に対応。「写真・原稿」で文字をすべて消すと、裏面全体に画像を置けます。</small>
 <button class="fill" id="getPng" data-ico="download">裏面を PNG で保存</button>
 </div>
 </section>
