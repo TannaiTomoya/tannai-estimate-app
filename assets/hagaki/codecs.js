@@ -2613,10 +2613,10 @@ THE SOFTWARE.
   // A pre-printed card is a separate output path: never emit existing artwork.
   function noteOptions(src={}){
     const val=(k,min,max,def)=>typeof src[k]==='number'&&Number.isFinite(src[k])?Math.min(max,Math.max(min,src[k])):def;
-    const w=val('noteW',12,86,35),h=val('noteH',12,134,56);
+    const w=val('noteW',12,86,19),h=val('noteH',12,134,52);
     return {noteMode:src.noteMode===true,vertical:src.vertical===true,noteVertical:src.noteVertical!==false,
-      noteX:val('noteX',7,93-w,14),noteY:val('noteY',7,141-h,73),noteW:w,noteH:h,
-      noteSize:val('noteSize',2.5,6,3.25),noteText:typeof src.noteText==='string'?src.noteText.slice(0,170):
+      noteX:val('noteX',7,93-w,22),noteY:val('noteY',7,141-h,78),noteW:w,noteH:h,
+      noteSize:val('noteSize',2.5,6,3),noteText:typeof src.noteText==='string'?src.noteText.slice(0,170):
         '旧年中はお力添えをいただき\nありがとうございました\n本年もよろしくお願いいたします'};
   }
   window.postcardNoteOptions=noteOptions;

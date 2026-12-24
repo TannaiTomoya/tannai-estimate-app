@@ -579,10 +579,168 @@ on('makeYear',()=>{
  $('topDesign').open=true;$('editor').scrollTop=0
 });
 
+// The reference photo is a temporary, screen-only layer. Do not put it in
+// a card, the synced workspace, the output SVG, or a print job.
+const underlays=new WeakMap();
+const sheetFor=card=>{
+ if(!underlays.has(card))underlays.set(card,{show:true});
+ return underlays.get(card)
+};
+function showStock(el,card,enabled=sheetFor(card).show){
+ if(!card.noteMode||!enabled)return;
+ const layer=tag('img',null,'stockLayer');
+ layer.alt='';layer.draggable=false;
+ if(el.id==='paper')layer.id='stockUnderlay';
+ layer.src=sheetFor(card).pic||$('stockGuide').src;
+ el.prepend(layer)
+}
+function refreshStock(){
+ const info=sheetFor(back);
+ showStock($('paper'),back);
+ show('stockCustom',!!info.pic);
+ active('stockToggle',info.show);
+ put('stockToggle',info.show?'文字だけ見る':'背景を表示');
+ put('stockInfo',(info.pic?'選んだ写真はこの画面だけで使い、保存・送信しません。':'写真をもとに再現した羊の見本です。')+'背景・赤丸・青枠は印刷されません。')
+}
+function stockZoom(){
+ const box=tag('div',null,'stockLarge');box.id='stockLarge';
+ let displayPhoto=true;
+ const actions=tag('div',null,'stockRow');
+ const toggle=markedButton('stockCompare','',()=>{displayPhoto=!displayPhoto;display()});
+ const scale=markedButton('stockScale','拡大',()=>{scale.textContent=box.classList.toggle('full')?'全体を見る':'拡大'});
+ function display(){
+  box.innerHTML=drawBack(back);showStock(box,back,displayPhoto);
+  toggle.textContent=displayPhoto?'文字だけ見る':'背景を表示';
+  toggle.setAttribute('aria-pressed',displayPhoto);
+ }
+ actions.append(toggle,scale,button('編集に戻る',close,'primary'));display();
+ const info=box.querySelector('[data-overflow="true"]')?'枠に入りきらない部分があります。文字サイズか枠を調整してください。':
+  (sheetFor(back).pic?'選択した写真':'写真をもとに再現した見本')+'に重ねて表示しています。印刷されるのは挨拶文だけです。';
+ modal('挨拶文の位置を確認',box,actions,tag('small',info,'stockCaption'))
+}
+on('stockZoom',stockZoom);on('stockZoomBar',stockZoom);
+on('stockToggle',()=>{const info=sheetFor(back);info.show=!info.show;render()});
+on('stockPick',()=>$('stockFile').click());
+on('stockEdit',()=>{const info=sheetFor(back);if(info.photo)adjustStock(info.photo,info.points)});
+on('stockReset',()=>{underlays.delete(back);render();status('選んだ写真を外し、羊の見本に戻しました。')});
+function fitCircle(){
+ const original=back.noteText;
+ Object.assign(back,window.postcardNoteOptions({noteMode:true,vertical:back.vertical,noteText:original?.trim()?original:undefined}));
+ sheetFor(back).show=true;
+ noteControls();render();touch('赤丸の中に縦書きで配置しました。青い枠を動かして調整できます。');
+ if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+}
+on('photoFit',fitCircle);
+on('circleStart',fitCircle);
+function openSheepSample(){
+ const sample={...emptyCard('未年の年賀状　赤丸に縦書き'),...window.postcardNoteOptions({noteMode:true})};
+ cards.unshift(sample);activateCard(0);status('左下の赤丸に挨拶文を入れました。印刷するのは挨拶文だけです。');
+ if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+}
+fileInput('stockFile',async file=>{
+ const target=back,gen=++photoGeneration;
+ try{
+  const src=await photoData(file),photo=new Image();
+  photo.src=src;await photo.decode();
+  if(gen!==photoGeneration||target!==back||face!=='back'||!back.noteMode)return;
+  adjustStock(photo);
+ }catch{if(gen===photoGeneration)notice('写真を読み込めません','32 MB 以下の JPEG・PNG・WebP を選んでください。')}
+});
+// Project the 100 × 148 mm sheet onto four clockwise points on the photo.
+// It is sampled once when the user confirms, never during dragging or printing.
+function stockProjection(points){
+ const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=points;
+ const dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3;
+ const dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;
+ const det=dx1*dy2-dx2*dy1;
+ const g=(dx3*dy2-dx2*dy3)/det,h=(dx1*dy3-dx3*dy1)/det;
+ return [x1*(1+g)-x0,x3*(1+h)-x0,x0,y1*(1+g)-y0,y3*(1+h)-y0,y0,g,h]
+}
+function stockRectify(img,points){
+ const src=tag('canvas'),dst=tag('canvas');
+ const w=src.width=img.naturalWidth,h=src.height=img.naturalHeight;
+ const width=dst.width=800,height=dst.height=1184;
+ const s=src.getContext('2d'),t=dst.getContext('2d');
+ s.drawImage(img,0,0);
+ const pixels=s.getImageData(0,0,w,h).data;
+ const out=t.createImageData(width,height);
+ const [a,b,c,d,e,f,g,i]=stockProjection(points);
+ for(let y=0,o=0;y<height;y++){
+  const v=(y+.5)/height;
+  for(let x=0;x<width;x++,o+=4){
+   const u=(x+.5)/width,q=g*u+i*v+1;
+   const px=Math.floor((a*u+b*v+c)*w/q),py=Math.floor((d*u+e*v+f)*h/q);
+   const ix=4*(py*w+px);
+   const ok=px>=0&&px<w&&py>=0&&py<h;
+   for(let k=0;k<3;k++)out.data[o+k]=ok?pixels[ix+k]:255;
+   out.data[o+3]=255
+  }
+ }
+ t.putImageData(out,0,0);return dst.toDataURL('image/jpeg',.93)
+}
+function adjustStock(photo,previous){
+ const ratio=photo.naturalWidth/photo.naturalHeight;
+ const whole=[[0,0],[1,0],[1,1],[0,1]];
+ const redPhoto=[[115/720,259/1280],[611/720,232/1280],[747/720,972/1280],[0,992/1280]];
+ const box=tag('div'),outer=tag('div',null,'stockFit'),err=tag('small','','warning');
+ box.id='stockCorners';outer.append(box);
+ box.style.aspectRatio=photo.naturalWidth+' / '+photo.naturalHeight;
+ box.style.width='min(100%, '+Math.max(100,ratio*42*innerHeight/100)+'px)';
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ const border=document.createElementNS(svg.namespaceURI,'polygon');
+ svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
+ svg.setAttribute('aria-hidden','true');border.setAttribute('vector-effect','non-scaling-stroke');
+ border.setAttribute('stroke','#00ebbb');border.setAttribute('stroke-width','2');
+ border.setAttribute('fill','#0084771a');svg.append(border);
+ photo.alt='位置合わせする写真';photo.draggable=false;box.append(photo,svg);
+ const actions=tag('div',null,'stockRow'),presets=tag('div',null,'stockRow');
+ let points;
+ const apply=markedButton('stockApply','背景に使う',()=>{
+  try{
+   const pic=stockRectify(photo,points);
+   underlays.set(back,{photo,points,pic,show:true});
+   close();render();status('写真は位置合わせ用です。印刷されるのは挨拶文だけです。');
+   if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+  }catch{err.textContent='写真を表示できません。小さい画像でお試しください。'}
+ },'primary');
+ function redraw(){
+  handles.forEach((btn,i)=>{btn.style.left=points[i][0]*100+'%';btn.style.top=points[i][1]*100+'%'});
+  border.setAttribute('points',points.map(([x,y])=>[x*100,y*100].join(',')).join(' '));
+  const aligned=points.every(([x,y],i)=>{
+   const [X,Y]=points[(i+1)%4],[u,v]=points[(i+2)%4];
+   return (X-x)*(v-y)-(Y-y)*(u-x)>.015
+  });
+  apply.disabled=!aligned;err.textContent=aligned?'':'四隅を左上から時計回りに並べてください。'
+ }
+ function preset(list){points=list.map(p=>p.slice());redraw()}
+ function move(i,x,y){points[i]=[clamp(x,-.04,1.04),clamp(y,-.04,1.04)];redraw()}
+ const handles=['左上','右上','右下','左下'].map((name,i)=>{
+  const btn=button(String(i+1),()=>{});btn.setAttribute('aria-label',name+'の角を移動');
+  btn.onpointerdown=e=>{if(e.isPrimary&&e.button===0){e.preventDefault();btn.setPointerCapture(e.pointerId)}};
+  btn.onpointermove=e=>{
+   if(!btn.hasPointerCapture(e.pointerId))return;
+   const r=box.getBoundingClientRect();move(i,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)
+  };
+  btn.onkeydown=e=>{
+   const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+   if(!delta)return;
+   e.preventDefault();const step=e.shiftKey?.02:.002;
+   move(i,points[i][0]+delta[0]*step,points[i][1]+delta[1]*step)
+  };
+  box.append(btn);return btn
+ });
+ preset(previous||whole);
+ presets.append(button('写真全体',()=>preset(whole)),button('赤丸の写真の位置',()=>preset(redPhoto)));
+ actions.append(button('キャンセル',close),apply);
+ err.setAttribute('role','status');
+ const tip=tag('p','①左上から時計回りに、青い点をはがきの四隅に合わせます。ドラッグまたは矢印キーで動かせます。');tip.id='stockTip';
+ modal('写真の中のはがきを合わせる',tip,presets,outer,err,actions)
+}
+
 // The print/PNG SVG never contains the editable blue frame.
 function messageKey(c){return c.noteMode?'noteText':'message'}
 function flowKey(c){return c.noteMode?'noteVertical':'vertical'}
-const presets={left:[14,73,35,56],right:[51,73,35,56],base:[15,91,70,41],center:[21,43,58,62]};
+const presets={circle:[22,78,19,52],left:[14,73,35,56],right:[51,73,35,56],base:[15,91,70,41],center:[21,43,58,62]};
 const rectKeys=['noteX','noteY','noteW','noteH'];
 function syncFlow(){
  const v=face==='front'?opt.vertical:!!back[flowKey(back)];
@@ -608,9 +766,10 @@ function syncRect(){
 }
 function paintNoteFrame(){
  const visible=face==='back'&&back.noteMode;
- show('noteHint',visible);
- put('backHead',visible?'追い刷り・原寸':'裏面の仕上がり');
+ show('noteHint',visible);show('stockZoomBar',visible);
+ put('backHead',visible?'':'裏面の仕上がり');
  if(!visible)return;
+ refreshStock();
  const frame=tag('div');frame.id='noteOutline';
  frame.setAttribute('aria-hidden','true');
  Object.assign(frame.style,{left:back.noteX+'%',top:back.noteY/1.48+'%',width:back.noteW+'%',height:back.noteH/1.48+'%'});
@@ -631,6 +790,7 @@ function moveNote(fields){
  syncRect();render();touch('追い刷り位置を更新しました。印刷前にプレビューをご確認ください。')
 }
 $('notePreset').onchange=()=>{
+ if($('notePreset').value==='circle')return fitCircle();
  const box=presets[$('notePreset').value];if(box)moveNote(Object.fromEntries(rectKeys.map((k,i)=>[k,box[i]])))
 };
 for(const k of rectKeys)$(k).onchange=()=>{
@@ -736,6 +896,7 @@ for(const event of ['pointerup','lostpointercapture','pointercancel'])paperPane.
    const long=message.length>170;
    const svg=long?'':drawBack({...target,[keyText]:message,[keyFlow]:vertical});
    proof.innerHTML=svg;
+   if(svg&&target.noteMode)showStock(proof,target);
    if(long)proof.textContent='文章を短くすると仕上がりが表示されます。';
    const overflow=svg.includes('data-overflow="true"');
    error.textContent=long?'あと'+(message.length-170)+'字減らしてください。':overflow?(target.noteMode?'枠に収まりません。文章を短くするか、元の画面で枠を広げてください。':'文字が収まりません。行数や文字数を減らしてください。'):'';
@@ -1379,6 +1540,7 @@ if(stateSeed.format)restore(readState(stateSeed));else{
  activateCard(0,false);refreshNames();switchFace('front')
 }
 resize();
+if(stateSeed.offline&&stateSeed.sheepSample&&!stateSeed.format)openSheepSample();
 async function exclusionId(k){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));
  return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
