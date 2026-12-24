@@ -599,8 +599,10 @@ function refreshStock(){
  showStock($('paper'),back);
  show('stockCustom',!!info.pic);
  active('stockToggle',info.show);
+ active('stockFrame',!!info.frame);
+ put('stockFrame',info.frame?'調整を終える':'位置を調整');
  put('stockToggle',info.show?'文字だけ見る':'背景を表示');
- put('stockInfo',(info.pic?'選んだ写真はこの画面だけで使い、保存・送信しません。':'写真をもとに再現した羊の見本です。')+'背景・赤丸・青枠は印刷されません。')
+ put('stockInfo',(info.pic?'選んだ写真はこの画面だけで使い、保存・送信しません。':'写真をもとに再現した羊の見本です。')+'印刷するのは挨拶文だけです。')
 }
 function stockZoom(){
  const box=tag('div',null,'stockLarge');box.id='stockLarge';
@@ -616,25 +618,33 @@ function stockZoom(){
  actions.append(toggle,scale,button('編集に戻る',close,'primary'));display();
  const info=box.querySelector('[data-overflow="true"]')?'枠に入りきらない部分があります。文字サイズか枠を調整してください。':
   (sheetFor(back).pic?'選択した写真':'写真をもとに再現した見本')+'に重ねて表示しています。印刷されるのは挨拶文だけです。';
- modal('挨拶文の位置を確認',box,actions,tag('small',info,'stockCaption'))
+ modal('仕上がりプレビュー',box,actions,tag('small',info,'stockCaption'))
 }
 on('stockZoom',stockZoom);on('stockZoomBar',stockZoom);
-on('stockToggle',()=>{const info=sheetFor(back);info.show=!info.show;render()});
+on('stockToggle',()=>{const info=sheetFor(back);info.show=!info.show;info.frame=false;render()});
+on('stockFrame',()=>{
+ const info=sheetFor(back);
+ info.frame=!info.frame;
+ if(info.frame)info.show=true;
+ render();
+ status(info.frame?'青い枠をドラッグして位置を調整できます。':'枠を隠しました。挨拶文の仕上がりをご確認ください。');
+ if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
+});
 on('stockPick',()=>$('stockFile').click());
 on('stockEdit',()=>{const info=sheetFor(back);if(info.photo)adjustStock(info.photo,info.points)});
 on('stockReset',()=>{underlays.delete(back);render();status('選んだ写真を外し、羊の見本に戻しました。')});
 function fitCircle(){
  const original=back.noteText;
  Object.assign(back,window.postcardNoteOptions({noteMode:true,vertical:back.vertical,noteText:original?.trim()?original:undefined}));
- sheetFor(back).show=true;
- noteControls();render();touch('赤丸の中に縦書きで配置しました。青い枠を動かして調整できます。');
+ Object.assign(sheetFor(back),{show:true,frame:false});
+ noteControls();render();touch('左下に縦書きで配置しました。「位置を調整」で文面を移動できます。');
  if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
 }
 on('photoFit',fitCircle);
 on('circleStart',fitCircle);
 function openSheepSample(){
- const sample={...emptyCard('未年の年賀状　赤丸に縦書き'),...window.postcardNoteOptions({noteMode:true})};
- cards.unshift(sample);activateCard(0);status('左下の赤丸に挨拶文を入れました。印刷するのは挨拶文だけです。');
+ const sample={...emptyCard('未年の年賀状　左下に縦書きの挨拶文'),...window.postcardNoteOptions({noteMode:true})};
+ cards.unshift(sample);activateCard(0);status('左下に縦書きの挨拶文を入れました。印刷するのは挨拶文だけです。');
  if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
 }
 fileInput('stockFile',async file=>{
@@ -681,7 +691,7 @@ function stockRectify(img,points){
 function adjustStock(photo,previous){
  const ratio=photo.naturalWidth/photo.naturalHeight;
  const whole=[[0,0],[1,0],[1,1],[0,1]];
- const redPhoto=[[115/720,259/1280],[611/720,232/1280],[747/720,972/1280],[0,992/1280]];
+ const sampleCorners=[[115/720,259/1280],[611/720,232/1280],[747/720,972/1280],[0,992/1280]];
  const box=tag('div'),outer=tag('div',null,'stockFit'),err=tag('small','','warning');
  box.id='stockCorners';outer.append(box);
  box.style.aspectRatio=photo.naturalWidth+' / '+photo.naturalHeight;
@@ -730,7 +740,7 @@ function adjustStock(photo,previous){
   box.append(btn);return btn
  });
  preset(previous||whole);
- presets.append(button('写真全体',()=>preset(whole)),button('赤丸の写真の位置',()=>preset(redPhoto)));
+ presets.append(button('写真全体',()=>preset(whole)),button('撮影した見本の位置',()=>preset(sampleCorners)));
  actions.append(button('キャンセル',close),apply);
  err.setAttribute('role','status');
  const tip=tag('p','①左上から時計回りに、青い点をはがきの四隅に合わせます。ドラッグまたは矢印キーで動かせます。');tip.id='stockTip';
@@ -770,6 +780,7 @@ function paintNoteFrame(){
  put('backHead',visible?'':'裏面の仕上がり');
  if(!visible)return;
  refreshStock();
+ if(!sheetFor(back).frame)return;
  const frame=tag('div');frame.id='noteOutline';
  frame.setAttribute('aria-hidden','true');
  Object.assign(frame.style,{left:back.noteX+'%',top:back.noteY/1.48+'%',width:back.noteW+'%',height:back.noteH/1.48+'%'});
@@ -777,9 +788,10 @@ function paintNoteFrame(){
 }
 function changeStock(value){
  if(!!back.noteMode===value)return;
+ sheetFor(back).frame=false;
  Object.assign(back,window.postcardNoteOptions(back),{noteMode:value});
  noteControls();render();
- touch(value?'青い枠の中の文字だけを印刷します。本文と位置を確認してください。':'元のデザインに戻しました。追い刷りの文面と位置は残ります。')
+ touch(value?'はがきに重ねて仕上がりを確認できます。挨拶文だけを印刷します。':'元のデザインに戻しました。追い刷りの文面と位置は残ります。')
 }
 on('noteMode',()=>changeStock(true));on('designMode',()=>changeStock(false));
 on('useDesignMessage',()=>ask('通常の挨拶文を使う','追い刷りの本文を、通常の裏面の挨拶文に置き換えます。',()=>{
@@ -878,7 +890,7 @@ for(const event of ['pointerup','lostpointercapture','pointercancel'])paperPane.
    target[keyFlow]=vertical;
    $('message').value=message;
    $('message').dispatchEvent(new Event('input',{bubbles:true}));
-   status(target.noteMode?'青い枠内の文字だけを印刷します。':'挨拶文を裏面に入れました。見出しと署名もご確認ください。');
+   status(target.noteMode?'挨拶文だけを印刷します。':'挨拶文を裏面に入れました。見出しと署名もご確認ください。');
    if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
   },'primary');
   actions.append(markedButton('greetCancel','キャンセル',close),apply);
@@ -961,9 +973,17 @@ function doPrint(items,reverse=null,callback=null,goBack=null){
  const prev=markedButton('proofPrev','前へ',()=>{page--;draw()});
  const next=markedButton('proofNext','次へ',()=>{page++;draw()});
  nav.append(prev,label,next);
+ let withStock=false;
+ const preview=markedButton('stockOnProof','背景と重ねて確認',()=>{withStock=!withStock;draw()});
+ const hasStock=items.some(svg=>svg.includes('data-stock="true"'));
  function draw(){
   const svg=items[page],backSide=svg.includes('data-overflow=');
   sheet.innerHTML=svg;
+  const stockPage=svg.includes('data-stock="true"');
+  preview.hidden=!stockPage;
+  if(stockPage&&withStock)showStock(sheet,back,true);
+  preview.textContent=withStock?'印刷する文字だけを見る':'背景と重ねて確認';
+  preview.setAttribute('aria-pressed',String(withStock));
   sheet.classList.toggle('insetBack',svg===reverse&&needsBackInset(reverse));
   label.textContent=(backSide?'裏面':'宛名面')+'　'+(page+1)+' / '+items.length;
   prev.disabled=page===0;next.disabled=page===items.length-1
@@ -975,7 +995,7 @@ function doPrint(items,reverse=null,callback=null,goBack=null){
  if(items[0]!==reverse&&items[1]===reverse)buttons.append(markedButton('proofSettings','印刷方法を選ぶ',()=>duplexPanel()));
  buttons.append(run);
  const hint=items.length>1&&items[0]!==reverse&&items[1]===reverse?'宛名面・裏面の順です。実際に印刷する場合は印刷画面で「自動両面・長辺とじ」を選びます。':'片面印刷・1部で印刷します。';
- modal('印刷プレビュー',sheet,nav,tag('small',(reverse&&!needsBackInset(reverse)?'裏面は挨拶文だけを印刷します。倍率100％、余白なしに設定してください。':'')+hint+' 用紙は、はがき 100 × 148 mm。印刷画面には全 '+items.length+' ページが渡ります。'),buttons)
+ modal('印刷プレビュー',sheet,nav,...(hasStock?[preview]:[]),tag('small',(reverse&&!needsBackInset(reverse)?'裏面は挨拶文だけを印刷します。倍率100％、余白なしに設定してください。':'')+hint+' 用紙は、はがき 100 × 148 mm。印刷画面には全 '+items.length+' ページが渡ります。'),buttons)
 }
 
 ;
@@ -1518,7 +1538,7 @@ fileInput('atdFile',async f=>{
 on('help',()=>modal('はがき日和の使い方',
  tag('p','① リストの名前を押すと宛名面の見本が切り替わります。チェック欄で内容を確認して選択します。名前が決まらない場合は確認メモを参照し、入力してください。'),
  tag('p','② 「裏面」の「挨拶文をつくる」で文例を選ぶか、白紙から書きます。「裏面に入れる」で反映します。文面は選んだ宛先に共通です。'),
- tag('p','裏面の「縦書き」「横書き」で本文の向きを選びます。絵柄入りはがきには「余白に追い刷り」を選んで青い枠を合わせてください。挨拶文だけを原寸で印刷します。'),
+ tag('p','裏面の「縦書き」「横書き」で本文の向きを選びます。絵柄入りはがきには「余白に追い刷り」を選びます。必要なら「位置を調整」を押して青い枠を動かしてください。挨拶文だけを原寸で印刷します。'),
  tag('p','裏面の「上部のデザイン」で文字、羊の絵、干支の印、画像を追加できます。年賀状は追加ボタンで別のはがきとして作れます。'),
  tag('p','③ 宛名を刷ってある場合は「裏面だけ印刷」。両面とも刷る場合は「手動で両面」で順番を選びます。まず1枚で試し、乾かしてから裏返します。MG6330の自動両面にも切り替えられます。'),
  tag('p','④ 「保存」から今のはがきを .hagaki で端末に残せます。次回は「開く」から選びます。アプリごと保存した HTML は直接開けます。','notice'),

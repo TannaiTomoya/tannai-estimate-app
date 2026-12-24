@@ -569,7 +569,8 @@ a{color:#7ec8ff}
  #stockPreview #photoFit{padding:9px 6px;font-size:15px}
  #stockGuide,#stockPreview img{display:none!important}
  #stockPreview input[type=file]{display:none}
- #greetProof,.stockLarge{position:relative}
+ #greetProof,.stockLarge,.proofSheet{position:relative}
+ #app #stockFrame[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
  .stockLayer{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:fill;pointer-events:none;user-select:none}
  .stockLayer+svg{position:relative}
  #stockLarge{width:min(100%,45vh);background:white;aspect-ratio:100/148;justify-self:center}
