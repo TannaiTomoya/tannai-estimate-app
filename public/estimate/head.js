@@ -1709,6 +1709,9 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     const tooLong=!practice&&current&&bom.encode(input).split('~')[1].length>1350;
     problem('shareError',tooLong?'明細が問い合わせの文字数上限を超えました。部品名や規格を短くするか、印刷・PDF保存をご利用ください。':'');
     $('inquire').disabled=practice||!current||!$('linkError').hidden||!!tooLong;
+    // The isolated exercise needs intermediate edits, even before a new
+    // material row has enough dimensions for a valid quote.
+    if(practice)window.dispatchEvent(new CustomEvent('practice-edit',{detail:input}));
   }
   for(const id of fields)$(id).addEventListener('input',update);
   for(const id of dims.slice(0,2))$(id+'Range').addEventListener('input',e=>{$(id).value=e.target.value;update();});

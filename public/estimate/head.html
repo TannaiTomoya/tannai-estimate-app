@@ -402,6 +402,25 @@ html:has(#headHelp[open]){overflow:hidden}
 
 /* The real editor stays behind an inert modal for the entire practice session. */
 #headHelp #practiceStart,#headHelp #practiceCosts{margin:0 0 10px}
+#headHelp #exerciseStart{margin-bottom:6px}
+#exerciseHint{margin:0 2px 14px;line-height:1.55;font-size:15px}
+#headTour[data-exercise] #tourText{min-height:0}
+#exerciseFeedback{display:block;margin-top:5px;font-size:15px;font-weight:600;color:#00654c}
+#exerciseFeedback:empty{display:none}
+#exerciseFeedback[data-correct="false"]{color:#994312}
+#headTour[data-exercise="done"]{border:2px solid #008349;background:#f0fff7}
+#headTour[data-exercise="done"] #exerciseRetry{background:var(--teal);color:white}
+/* During guided pipe entry the exercise gives the precise value to enter.
+   Keep the ordinary validation and all messages in the actual editor. */
+[data-practice] body:has(#headTour:is([data-exercise="diameter"],[data-exercise="thickness"],[data-exercise="length"])) :is(#partProblem,.partRow:has(input[data-tour-mark]) .partError){display:none}
+[data-practice] .partSizes:has(input[data-tour-mark]) input:invalid:not([data-tour-mark]){background:white;border-color:#b8cbd1}
+.partRow input[data-tour-mark]{outline:3px solid #008349!important;outline-offset:0;box-shadow:0 0 0 4px #bcefd4!important;background:white;border-color:white}
+#addPipe[data-tour-mark]{outline-offset:1px;box-shadow:0 0 0 6px #bcf0d2!important}
+@media(max-width:735px){
+  #headTour[data-exercise] .tourNav{justify-content:space-between}
+  #headTour[data-exercise] #exerciseRetry{flex:none}
+  #exerciseFeedback{font-size:14px}
+}
 #headHelp #practiceCosts{margin-top:12px;margin-bottom:0}
 #headHelp #practiceHint{margin:-3px 2px 15px;line-height:1.55;font-size:15px}
 html:has(#practiceDialog[open]){overflow:hidden}
@@ -658,8 +677,10 @@ html:has(#practiceDialog[open]){overflow:hidden}
   <div id="helpBody">
     <div id="helpIndex">
       <p id="helpIntro"></p>
-      <button type="button" class="primary tourLaunch" id="practiceStart" aria-describedby="practiceHint" hidden>練習モードで始める<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
-      <p id="practiceHint" hidden>標準の作例で緑の枠をたどります。寸法や材料明細を変えても、今の見積もりや下書きには残りません。</p>
+      <button type="button" class="primary tourLaunch" id="exerciseStart" aria-describedby="exerciseHint" hidden>練習問題を始める（全2問）<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <p id="exerciseHint" hidden>主軸の肉厚変更と部品の追加です。正しくできると自動で次に進みます。</p>
+      <button type="button" class="tourLaunch" id="practiceStart" aria-describedby="practiceHint" hidden>練習モードで自由に試す<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <p id="practiceHint" hidden>「次へ」で操作場所を順に見ながら、標準の作例を自由に変えられます。</p>
       <button type="button" class="tourLaunch" id="tourStart" aria-describedby="tourHint" hidden>今の見積もりでガイドを始める<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       <p id="tourHint">「次へ」で緑の枠が移ります。こちらで入力した内容は今の下書きに自動保存されます。</p>
       <div id="helpMenu"></div>
@@ -683,9 +704,11 @@ html:has(#practiceDialog[open]){overflow:hidden}
   <div id="tourInfo" aria-live="polite" aria-atomic="true">
     <h3><span id="tourCount"></span><span id="tourTitle"></span></h3>
     <p id="tourText"></p>
+    <span id="exerciseFeedback" hidden></span>
   </div>
   <div class="tourNav">
     <button type="button" id="tourEnd" title="ガイドを終了（Esc）">終了</button>
+    <button type="button" id="exerciseRetry" hidden>最初から</button>
     <button type="button" id="tourPrev">戻る</button>
     <button type="button" id="tourNext" class="primary"><span id="tourNextLabel">次へ</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   </div>
@@ -704,5 +727,5 @@ html:has(#practiceDialog[open]){overflow:hidden}
   <div><button type="button" id="practiceContinue" autofocus>練習を続ける</button><button type="button" id="practiceFinish" class="primary">元の画面に戻る</button></div>
 </dialog>
 <script src="./head.js?v=practice-1"></script>
-<script src="./head-help.js?v=3" defer></script>
+<script src="./head-help.js?v=4" defer></script>
 </body></html>
