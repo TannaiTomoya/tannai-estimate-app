@@ -712,12 +712,10 @@ a{color:#7ec8ff}
  #workspaceSwitch #personalTab.active{background:#122f49;color:#a9d7ff;border-color:#397cb5}
  #workspaceSwitch button:focus-visible{outline:2px solid;outline-offset:1px}
  .actions #help{display:inline-flex}
- #jumpEdit,#jumpPreview,#personalNotice{display:none}
- #app[data-purpose="personal"] #personalNotice{
-  display:inline-block;color:#a9d7ff;background:#122f49;border:1px solid #397cb5;
-  white-space:nowrap;font-size:12px;padding:5px 8px;border-radius:3px
- }
- #app[data-purpose="personal"] :is(#cloudState,#quote,#partnerSync,#companyFill,#officePhoneOnly){display:none}
+ #jumpEdit,#jumpPreview{display:none}
+ #workspaceSwitch button[data-warning]::after{content:' !';color:#ffd2a5}
+ #app[data-purpose="personal"] #cloudState:not([data-warning]){color:#a9d7ff;background:#122f49;border-color:#397cb5}
+ #app[data-purpose="personal"] :is(#quote,#partnerSync,#companyFill,#officePhoneOnly){display:none}
  #alignPane .grid>*{min-width:0}
  #alignPane :is(input,select){font-variant-numeric:tabular-nums}
  #offsetHint{color:var(--mint)}

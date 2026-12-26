@@ -7,6 +7,32 @@ const MAX_BYTES = 4_000_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
+// Only the original queryless route defaults to the existing company table.
+function workspaceOf(request) {
+  const params = new URL(request.url).searchParams;
+  if (params.size === 0) return "business";
+  const workspace = params.get("workspace");
+  if (params.size !== 1 || (workspace !== "business" && workspace !== "personal")) return null;
+  return workspace;
+}
+
+function tableFor(workspace) {
+  return workspace === "personal" ? "hagaki_personal_workspaces" : "hagaki_workspaces";
+}
+
+// Apply the same boundary to reads and writes. Older company drafts have no markers.
+function matchesWorkspace(data, workspace) {
+  if (!isObject(data)) return false;
+  if (workspace === "business") {
+    return (data.workspace === undefined || data.workspace === "business") &&
+      (data.business === undefined || data.business === true);
+  }
+  return data.workspace === "personal" && data.business === false &&
+    (data.excluded === undefined || (Array.isArray(data.excluded) && data.excluded.length === 0)) &&
+    Array.isArray(data.book) && data.book.every((row) =>
+      isObject(row) && !Object.hasOwn(row, "syncKey") && row.source !== "Supabase・見積もり");
+}
+
 function sameOrigin(request) {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
@@ -31,11 +57,11 @@ function validRow(row) {
   });
 }
 
-function validPayload(body) {
-  if (!isObject(body)) return false;
+function validPayload(body, workspace) {
+  if (!isObject(body) || Object.hasOwn(body, "workspace") || Object.hasOwn(body, "business")) return false;
   const { revision, data } = body;
   if (revision !== null && (typeof revision !== "string" || !UUID.test(revision))) return false;
-  if (!isObject(data) || data.format !== "HagakiBiyori-1") return false;
+  if (!matchesWorkspace(data, workspace) || data.format !== "HagakiBiyori-1") return false;
   const { book, cards } = data;
   if (!Array.isArray(book) || !book.length || book.length > 3000 || !book.every(validRow)) return false;
   if (!Array.isArray(cards) || !cards.length || cards.length > 60) return false;
@@ -45,7 +71,7 @@ function validPayload(body) {
 }
 
 // Count actual bytes even if Content-Length is missing or inaccurate.
-async function readPayload(request) {
+async function readPayload(request, workspace) {
   if (Number(request.headers.get("content-length")) > MAX_BYTES) return { status: 413 };
   const type = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (type !== "application/json") return { status: 415 };
@@ -66,7 +92,7 @@ async function readPayload(request) {
     }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
     const body = JSON.parse(text);
-    return validPayload(body) ? { body } : { status: 400 };
+    return validPayload(body, workspace) ? { body } : { status: 400 };
   } catch {
     return { status: 400 };
   } finally {
@@ -74,14 +100,17 @@ async function readPayload(request) {
   }
 }
 
-export async function GET() {
+export async function GET(request) {
   const auth = await hagakiClient();
   if (!auth) return hagakiFailure(401);
+  const workspace = workspaceOf(request);
+  if (!workspace) return hagakiFailure(400);
   try {
-    const result = await auth.supabase.from("hagaki_workspaces")
+    const result = await auth.supabase.from(tableFor(workspace))
       .select("revision,data").eq("owner_id", auth.user.id).maybeSingle();
     if (result.error) return hagakiDbFailure(result);
     const row = result.data;
+    if (row && !matchesWorkspace(row.data, workspace)) return hagakiFailure(500);
     return hagakiJson({ revision: row?.revision ?? null, data: row?.data ?? null });
   } catch {
     return hagakiFailure(500);
@@ -92,11 +121,13 @@ export async function PUT(request) {
   const auth = await hagakiClient();
   if (!auth) return hagakiFailure(401);
   if (!sameOrigin(request)) return hagakiFailure(403);
-  const { body, status } = await readPayload(request);
+  const workspace = workspaceOf(request);
+  if (!workspace) return hagakiFailure(400);
+  const { body, status } = await readPayload(request, workspace);
   if (status) return hagakiFailure(status);
 
   try {
-    const table = auth.supabase.from("hagaki_workspaces");
+    const table = auth.supabase.from(tableFor(workspace));
     const owner = auth.user.id;
     const revision = randomUUID();
     const fields = { data: body.data, revision, updated_at: new Date().toISOString() };
