@@ -6,7 +6,7 @@ const nextConfig = {
   experimental: { turbopackFileSystemCacheForBuild: false },
   serverExternalPackages: ["@react-pdf/renderer", "nodemailer"],
   // Keep existing bookmarks and the original offline template. Only the
-  // standard price is injected on the server, before the app restores a draft.
+  // public pricing is injected on the server, before the app restores a draft.
   async rewrites() {
     return { beforeFiles: [{ source: "/estimate/head.html", destination: "/estimate/public-head.html" }] };
   },

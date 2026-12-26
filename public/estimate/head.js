@@ -9,7 +9,8 @@ function calcPersonDays(workerCount, plannedDays) {
 function calcLaborCost(workerCount, plannedDays, unitPrice) {
   const personDays = calcPersonDays(workerCount, plannedDays);
   const price = Number(unitPrice) || 0;
-  return Math.round(personDays * price);
+  // 人工は0.1刻み。整数化してから掛け、50銭を確実に切り上げる。
+  return Math.round(Math.round(personDays * 10) * price / 10);
 }
 
 function calcMaterialPurchaseTotal(materials) {
@@ -22,7 +23,8 @@ function calcMaterialPurchaseTotal(materials) {
 
 function calcMaterialCost(purchaseTotal, markupRate) {
   const rate = Number(markupRate) || 0;
-  return Math.round((Number(purchaseTotal) || 0) * rate);
+  // 掛け率は0.01刻み。1.38倍などの浮動小数点誤差を避ける。
+  return Math.round((Number(purchaseTotal) || 0) * Math.round(rate * 100) / 100);
 }
 
 function calcSubtotal({

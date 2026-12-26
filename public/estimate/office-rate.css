@@ -1,13 +1,41 @@
 #officeRate{padding:16px;border-top:1px solid var(--rule);font-size:13px}
 #officeRate button{min-height:44px;white-space:normal}
 #rateOpen{width:100%;color:var(--teal)}
-#rateStatus{margin-top:8px;line-height:1.65}
-#rateDialog{margin:auto;width:min(440px,94vw);max-height:90dvh;border:0;border-radius:12px;padding:20px;overflow:auto;color:var(--ink);font-size:15px;line-height:1.6}
+#rateStatus{margin-top:8px;line-height:1.65;color:var(--sub)}
+#rateDialog{margin:auto;width:min(570px,95vw);max-height:92vh;max-height:92dvh;border:0;border-radius:12px;padding:22px;overflow:auto;overscroll-behavior:contain;color:var(--ink);font-size:15px;line-height:1.55;font-variant-numeric:tabular-nums}
 #rateDialog::backdrop{background:#071d2aba}
-#rateDialog h3{font-size:18px}
-#rateNotice{margin:12px 0}
-#rateMessage{margin-bottom:14px;background:var(--light);padding:10px;font-weight:600;white-space:pre-line}
-#rateDialog .field{min-height:44px;margin-top:6px}
-#rateDialog .rateActions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:14px}
-#rateDialog button{font-size:14px;padding-inline:10px;flex:auto}
+#rateDialog h3{font-size:19px}
+#rateNotice{margin:10px 0;color:var(--sub);font-size:14px}
+#rateMessage{margin:12px 0;background:#edf6f5;padding:9px 12px;font-weight:600;border-radius:6px}
+#rateMessage[data-alert=true]{background:#fff2e8;color:#8d3219}
+#rateDialog .rateGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px}
+#rateDialog .rateCell label{font-size:14px}
+#rateDialog .field{min-height:44px;margin-top:4px}
+#rateDialog .field input{height:42px}
+#rateDialog .rateCell small{display:block;margin:3px 0 0;color:var(--sub);font-size:12px}
+#rateDialog .rateActions{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:14px}
+#rateDialog button{font-size:14px;padding-inline:12px}
+#rateDialog #rateDefault{margin:8px 0;color:var(--teal);border:0;background:transparent;text-decoration:underline;text-underline-offset:4px;padding-left:0}
+#rateDialog table{width:100%;border-collapse:collapse;text-align:right;table-layout:auto;font-size:14px}
+#rateDialog th,#rateDialog td{padding:9px 4px;border-bottom:1px solid var(--rule);text-align:right;white-space:normal}
+#rateDialog th:first-child{text-align:left}
+#rateDialog tr.changed td:last-child{color:var(--teal);font-weight:700}
+#ratePreview{padding:12px 16px;margin-top:10px;background:#123943;color:white;border-radius:8px}
+#ratePreview p,#ratePreview small{display:block;font-size:13px;color:#cbe4e2}
+#ratePreview div{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;margin:3px 0}
+#rateAfter{font-size:22px}
+@media(max-width:530px){
+ #rateDialog{padding:15px}
+ #rateDialog .rateGrid{gap:10px}
+ #rateDialog .field{padding:0 7px;gap:4px}
+ #rateDialog button{font-size:13px;padding-inline:8px}
+ #rateDialog .rateActions{gap:6px}
+ #rateDialog table,#rateDialog .rateCell label{font-size:13px}
+ #rateDialog td{overflow-wrap:anywhere}
+ #rateDialog .rateCell small{font-size:11px}
+ #rateDialog #rateCancel{border:0;padding-inline:3px}
+ #ratePreview{padding:10px}
+ #rateAfter{font-size:19px}
+}
+@media(max-width:345px){#rateDialog .rateGrid{grid-template-columns:1fr}}
 @media print{#officeRate,#rateDialog{display:none!important}}
