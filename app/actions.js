@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { MAIL_COOKIE } from "@/lib/estimate-mail";
 import { revalidatePath } from "next/cache";
+import { checkCaseEdit, saveCaseEstimate } from "@/lib/repair-cases";
 import { ownsEstimate, saveForInquiry } from "@/lib/repair-inquiries";
 import { createClient } from "@/utils/supabase/server";
 import { isAuthSkipEnabled } from "@/lib/auth-skip";
@@ -326,6 +327,12 @@ export async function saveEstimateAction(payload) {
     short_work_option_id: totals.shortWorkOptionId,
   };
 
+  if (Object.hasOwn(payload, "caseId")) {
+    const result = await saveCaseEstimate(supabase, auth.user.id, payload, estimateRow, materials);
+    if (result.error) return { error: result.error };
+    revalidatePath("/estimates", "layout");
+    redirect(`/estimates/repairs/${payload.caseId}`);
+  }
   if (Object.hasOwn(payload, "inquiryKey")) {
     const result = await saveForInquiry(supabase, auth.user.id, payload, estimateRow, materials);
     if (result.error) return { error: result.error };
@@ -336,6 +343,9 @@ export async function saveEstimateAction(payload) {
   // ---- 本体＋材料明細を 1 トランザクションで保存（supabase/migrations/0003） ----
   if (payload.id && !(await ownsEstimate(supabase, auth.user.id, payload.id))) {
     return { error: "見積もりが見つかりません。" };
+  }
+  if (payload.id && !(await checkCaseEdit(supabase, auth.user.id, payload.id, estimateRow.status).catch(() => false))) {
+    return { error: "受付との関連や状態を確認できません。再表示し、受付に紐づく見積の状態は受付から変更してください。" };
   }
   const { data: estimateId, error } = await supabase.rpc("save_estimate", {
     p_id: payload.id || null,

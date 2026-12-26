@@ -140,11 +140,14 @@ function mapInitial(initial, validDays, defaultStaff, fromInquiry) {
 export default function EstimateForm({
   draftId = null,
   initialEstimate = null,
-  inquiryKey = null,
+  inquiryKey: hpKey = null,
+  caseId = null,
+  managedCase = false,
   authSkipped = false,
   validDays = 30,
   defaultStaff = "",
 }) {
+  const inquiryKey = caseId ?? hpKey;
   const [form, setForm] = useState(() =>
     mapInitial(initialEstimate, validDays, defaultStaff, Boolean(inquiryKey)),
   );
@@ -255,7 +258,8 @@ export default function EstimateForm({
 
     // 送るのは入力値のみ。金額・合計・推奨単価・アラートはサーバ側で再計算する。
     const result = await saveEstimateAction({
-      ...(inquiryKey ? { inquiryKey, confirmed } : {}),
+      ...(hpKey ? { inquiryKey: hpKey, confirmed } : {}),
+      ...(caseId ? { caseId, confirmed, confirmedAmount: totals.totalWithTax } : {}),
       id: form.id,
       title: form.title,
       customerName: form.customerName,
@@ -920,6 +924,7 @@ export default function EstimateForm({
           <label htmlFor="status">ステータス</label>
           <select
             id="status"
+            disabled={Boolean(caseId || managedCase)}
             value={form.status}
             onChange={(e) => updateField("status", e.target.value)}
           >
@@ -930,6 +935,7 @@ export default function EstimateForm({
             ))}
           </select>
         </div>
+        {(caseId || managedCase) && <p className={styles.notice}>提示・受注・完了は電話・来店の受付詳細で記録します。</p>}
         {inquiryKey ? (
           <div className={styles.confirmation}>
             <div className={styles.confirmationTotal} aria-live="polite">

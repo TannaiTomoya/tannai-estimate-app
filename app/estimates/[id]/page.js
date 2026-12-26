@@ -1,3 +1,4 @@
+import { forEstimate } from "@/lib/repair-cases";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { EstimateDelivery } from "@/components/EstimateDelivery";
@@ -53,6 +54,7 @@ export default async function EstimateDetailPage({ params }) {
     .maybeSingle();
 
   if (!estimate) notFound();
+  const receipt = await forEstimate(supabase, user.id, estimate.id).catch(() => undefined);
   const inquiry = await getInquiryForEstimate(supabase, user.id, estimate).catch(() => undefined);
   const mail = inquiry ? settings() : null;
   const configured = Boolean(mail && readSession(mail, user.id, (await cookies()).get(MAIL_COOKIE)?.value));
@@ -85,6 +87,8 @@ export default async function EstimateDetailPage({ params }) {
         <span />
       </div>
 
+      {receipt && <Link className={styles.buttonSecondary} href={`/estimates/repairs/${receipt.id}`}>電話・来店受付　{receipt.case_no} へ</Link>}
+      {receipt === undefined && <p className={styles.banner}>電話・来店受付との関連を確認できません。再表示してください。</p>}
       {inquiry === undefined
         ? <p className={styles.banner}>修理相談との関連を確認できませんでした。</p>
         : <InquiryReference item={inquiry} />}

@@ -97,7 +97,8 @@ export default async function EstimatesPage({ searchParams }) {
         </a>
         {!skip && <a className={styles.secondaryLink} href="/office?list=1">クラウドの下書き</a>}
         {!skip && <a className={styles.secondaryLink} href="/hagaki">はがき日和</a>}
-        {!skip && <a className={styles.secondaryLink} href="#inquiries">修理相談へ</a>}
+        {!skip && <Link className={styles.primaryLink} href="/estimates/repairs">電話・来店の修理受付</Link>}
+        {!skip && <a className={styles.secondaryLink} href="#inquiries">HPの修理相談へ</a>}
         <a className={styles.secondaryLink} href="#archive">過去の見積もりへ</a>
       </div>
 
