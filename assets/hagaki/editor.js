@@ -232,6 +232,12 @@ function saveCSVPanel(after,bytes,filename,description,markSaved=null,auto=true)
 }
 
 const stateSeed=JSON.parse($('data').textContent);
+// Only company workspaces are backed by the account. The other draft is
+// kept in this tab, never in the active workspace's file or cloud payload.
+let purpose=stateSeed.offline&&stateSeed.workspace==='personal'?'personal':'business';
+let otherDraft=null,workspaceEpoch=0,businessEdit=0;
+const personalGreeting='今年もよろしくお願いします';
+const isCompany=()=>purpose==='business'&&!parked;
 const initial=stateSeed.book;
 const fields={zip:'郵便番号',honor:'敬称',addr:'住所 1',addr2:'住所 2・建物名',company:'会社名・団体名',dept:'部署・役職',name:'氏名',joint:'連名',group:'グループ'};
 const keys=[...Object.keys(fields),'source','note'];
@@ -255,7 +261,10 @@ function pending(v){
  dirty=v; $('save').classList.toggle('dirty',v);$('save').title=v?'未保存の変更があります':'作業をファイルに保存';
  put('stateLabel',v?'未保存の変更あり':localLabel())
 }
-function touch(t){pending(true);revision++;if(t)status(t);queueSave()}
+function touch(t){
+ pending(true);revision++;if(t)status(t);
+ if(isCompany()){businessEdit++;queueSave()}
+}
 const selected=()=>book.filter(r=>r.checked&&r.ok);
 const norm=t=>String(t).normalize('NFKC').toLowerCase().replace(/\(株\)/g,'株式会社').replace(/\(有\)/g,'有限会社').replace(/[\s〒ー–－−-]/g,'');
 const zipDigits=s=>s.normalize('NFKC').replace(/[〒\s\-−ー]/g,'');
@@ -429,7 +438,7 @@ function sync(){
  loadHeader();
  for(const k of Object.keys(senderFields))if($('s_'+k))$('s_'+k).value=sender[k];
  $('guide').checked=opt.guides;$('includeSender').checked=opt.includeSender;
- for(const k of ['dx','dy'])$(k).value=opt[k];
+ for(const k of ['dx','dy'])syncOffset(k);
  active('vert',opt.vertical);active('hori',!opt.vertical);
  for(const k of ['theme','title','message','signature','size','fit'])$(k).value=back[k];
  show('fitWrap',!!back.photo);$('clearPhoto').disabled=!back.photo;put('sizeVal',back.size+' mm');noteControls();fillPerson()
@@ -445,15 +454,59 @@ for(const [id,v] of [['vert',true],['hori',false]])on(id,()=>{
 $('guide').onchange=()=>{opt.guides=$('guide').checked;render()};
 $('includeSender').onchange=()=>{opt.includeSender=$('includeSender').checked;touch();render()};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-for(const k of ['dx','dy']){$(k).oninput=()=>{opt[k]=clamp(+$(k).value||0,-5,5);touch();render()};$(k).onchange=()=>{$(k).value=opt[k]}}
-on('zero',()=>{opt.dx=opt.dy=0;touch();sync()});
+const offsetValue=value=>clamp(Number(value)||0,-15,15);
+const offsetKey=()=>'hagaki:offsets:'+purpose;
+const purposeLabel=()=>purpose==='personal'?'個人用':'会社用';
+function restoreOffsets(fromStorage=true){
+ // Keep existing workspace values unless this device has a saved calibration.
+ if(parked||stateSeed.offline){
+  put('offsetHint','このファイルの印刷位置は「保存」でファイルに残せます。')
+ }else{
+  put('offsetHint',purposeLabel()+'の印刷位置をこの端末に保存します。');
+  try{
+   const values=fromStorage?JSON.parse(localStorage.getItem(offsetKey())):null;
+   for(const k of ['dx','dy'])if(Number.isFinite(values?.[k]))opt[k]=offsetValue(values[k])
+  }catch{
+   put('offsetHint','端末の印刷位置を読み込めません。')
+  }
+ }
+ for(const k of ['dx','dy'])syncOffset(k);
+ render()
+}
+function saveOffsets(){
+ if(parked||stateSeed.offline)return;
+ try{
+  localStorage.setItem(offsetKey(),JSON.stringify({dx:opt.dx,dy:opt.dy}));
+  put('offsetHint',purposeLabel()+'の印刷位置をこの端末に保存しました。')
+ }catch{
+  put('offsetHint','端末に保存できません。「保存」から作業データを残してください。')
+ }
+}
+function syncOffset(k){
+ $(k).value=opt[k];
+ $(k+'Preset').value=opt[k]%5===0?String(opt[k]):''
+}
+for(const k of ['dx','dy']){
+ const input=$(k),preset=$(k+'Preset');
+ for(let n=-15;n<=15;n+=5)preset.add(new Option((n>0?'+':'')+n+' mm',String(n)));
+ input.oninput=()=>{
+  // Don't overwrite the last valid offset while typing a minus sign or decimal.
+  const value=input.valueAsNumber;
+  if(!Number.isFinite(value)||input.validity.rangeOverflow||input.validity.rangeUnderflow)return;
+  opt[k]=value;preset.value=value%5===0?String(value):'';
+  saveOffsets();touch();render()
+ };
+ input.onblur=()=>syncOffset(k);
+ preset.onchange=()=>{opt[k]=Number(preset.value);syncOffset(k);saveOffsets();touch();render()}
+}
+on('zero',()=>{opt.dx=opt.dy=0;saveOffsets();touch();sync()});
 $('search').oninput=$('group').onchange=()=>{refreshNames(true);$('names').scrollTop=0};
 on('only',()=>{$('search').value='';$('group').value=$('group').value==='selected'?'all':'selected';refreshNames(true)});
 on('prev',()=>focusRecord(view[view.indexOf(cur)-1]));on('next',()=>focusRecord(view[view.indexOf(cur)+1]));
 on('choose',()=>toggle(cur));on('clearSel',()=>{for(const r of book)r.checked=false;refreshNames();status('すべての選択を解除しました。')});
 on('selectAll',()=>{for(const r of view)if(r.ok)r.checked=true;refreshNames();status('表示中の確認済みの宛先を選びました。')});
 function startAt(r){$('search').value='';feedGroup('all');focusRecord(r)}
-on('add',()=>{if(book.length>=3000)return notice('住所録の上限','3,000 件まで登録できます。');const g=$('group').value;const r=entry({group:g.startsWith('g:')?g.slice(2):'新規',source:'手入力'});book.unshift(r);startAt(r);touch('新しい宛先を入力してください。');$('r_name').focus()});
+on('add',()=>{if(book.length>=3000)return notice('住所録の上限','3,000 件まで登録できます。');const g=$('group').value;const r=entry({group:g.startsWith('g:')?g.slice(2):purpose==='personal'?'個人':'新規',honor:purpose==='personal'?'様':'',source:'手入力'});book.unshift(r);startAt(r);touch('新しい宛先を入力してください。');$('r_name').focus()});
 on('undo',()=>ask('この宛先を元に戻す','開いたときの内容に戻し、選択を外します。',()=>{Object.assign(cur,cur.initial,{ok:false,checked:false});startAt(cur);touch('元に戻しました。')},'元に戻す'));
 on('remove',()=>ask('この住所録から外す',titleOf(cur)+' を作業中の住所録から外します。'+(sharing()?'オンラインの住所録にも反映します。':'元のファイルは変わりません。')+(cur.syncKey?' この宛名は自動同期からも除外します。':''),removePartner,'外す'));
 // Each design has its own editable message and picture. Recipient checkboxes are shared.
@@ -462,7 +515,7 @@ const cardsDefault=()=>[
  {...newBack(),theme:'plain',label:'お礼状',title:'御礼',message:'このたびはお心遣いをいただき\n誠にありがとうございました\n\n心より御礼申し上げます'},
  {...newBack(),theme:'plum',label:'新年のごあいさつ',title:'謹賀新年',message:'旧年中は大変お世話になりました\n皆様のご健康とご多幸を\n心よりお祈り申し上げます\n\n本年もよろしくお願いいたします'}
 ];
-const officeCards=()=>[
+const officeCards=()=>purpose==='personal'?[]:[
  {...newBack(),theme:'plain',label:'ご相談へのお礼',title:'御礼',message:'このたびはご相談をいただき\n誠にありがとうございました\n\nご不明な点がございましたら\nどうぞお気軽にご連絡ください',signature:office.company},
  {...newBack(),theme:'ayame',label:'修理後のごあいさつ',title:'ごあいさつ',message:'先日はご利用いただき\n誠にありがとうございました\n\nその後の調子はいかがでしょうか\n気になる点がございましたら\nお気軽にご相談ください',signature:office.company}
 ];
@@ -574,8 +627,8 @@ put('makeYear',nextYear+'年の年賀状を追加');
 on('makeYear',()=>{
  appendCard({...newBack(),...headerData(),theme:'plum',label:nextYear+'年　'+zodiac(nextYear)+'年のご挨拶',
   topWords:'謹賀新年',topSize:9,topArt:zodiac(nextYear)==='未'?'sheep':'stamp',title:'',
-  message:'旧年中は格別のご厚情を賜り\n心より御礼申し上げます\n本年もよろしくお願い申し上げます\n\n'+nextYear+'年　元旦',
-  signature:sender.company||sender.name||''});
+  message:(purpose==='personal'?'皆様にとって笑顔の多い一年になりますように\n'+personalGreeting:'旧年中は格別のご厚情を賜り\n心より御礼申し上げます\n本年もよろしくお願い申し上げます')+'\n\n'+nextYear+'年　元旦',
+  signature:(sender.company||sender.name||'').slice(0,50)});
  $('topDesign').open=true;$('editor').scrollTop=0
 });
 
@@ -635,7 +688,7 @@ on('stockEdit',()=>{const info=sheetFor(back);if(info.photo)adjustStock(info.pho
 on('stockReset',()=>{underlays.delete(back);render();status('選んだ写真を外し、羊の見本に戻しました。')});
 function fitCircle(){
  const original=back.noteText;
- Object.assign(back,window.postcardNoteOptions({noteMode:true,vertical:back.vertical,noteText:original?.trim()?original:undefined}));
+ Object.assign(back,window.postcardNoteOptions({noteMode:true,vertical:back.vertical,noteText:original?.trim()?original:purpose==='personal'?personalGreeting:undefined}));
  Object.assign(sheetFor(back),{show:true,frame:false});
  noteControls();render();touch('左下に縦書きで配置しました。「位置を調整」で文面を移動できます。');
  if(innerWidth<=790)$('canvas').scrollIntoView({block:'start'})
@@ -788,6 +841,7 @@ function paintNoteFrame(){
 }
 function changeStock(value){
  if(!!back.noteMode===value)return;
+ if(value&&purpose==='personal'&&back.noteText==null)back.noteText=personalGreeting;
  sheetFor(back).frame=false;
  Object.assign(back,window.postcardNoteOptions(back),{noteMode:value});
  noteControls();render();
@@ -848,7 +902,11 @@ for(const event of ['pointerup','lostpointercapture','pointercancel'])paperPane.
  on('greet',()=>{
   const target=back, keyText=messageKey(target), keyFlow=flowKey(target);
   const original=target[keyText]||'', originalFlow=!!target[keyFlow];let vertical=originalFlow;
-  const options=[['current','今の本文を編集',original],...examples];
+  const options=[['current','今の本文を編集',original],...(purpose==='personal'?[
+   ['family','家族・友人へのひと言','お元気ですか\n今年も会えるのを楽しみにしています'],
+   ['short','年賀のひと言',personalGreeting],
+   ['blank','白紙から書く','']
+  ]:examples)];
   const undo=previousGreeting.get(target);
   if(undo && undo.keyText===keyText && undo.after===original)options.splice(1,0,['previous','変更前の本文に戻す',undo.before]);
   const drafts=new Map(options.map(([key,,message])=>[key,{message,note:''}]));
@@ -1236,6 +1294,7 @@ function duplexPanel(quick=false){
  from.onchange=()=>collect();count.onchange=pick;
  display();collect();if(quick===true&&all.length<=40)job('auto');
 }
+on('quickProof',()=>duplexPanel(true));
 on('duplex',()=>duplexPanel());
 
 on('selection',()=>printList(false));
@@ -1250,7 +1309,7 @@ function download(blob,filename){
 }
 function offer(blob,filename,tip,snapshot=-1){
  const a=download(blob,filename);
- const ok=button('保存を確認しました',()=>{if((parked||!onlineEdition)&&snapshot===revision)pending(false);close()});
+ const ok=button('保存を確認しました',()=>{if(!sharing()&&snapshot===revision)pending(false);close()});
  modal('ファイルの保存',tip,a,tag('small','ブラウザーのダウンロード一覧でご確認ください。保存が始まらない場合は上のファイル名を押してください。'),ok);
  dlg.addEventListener('close',()=>setTimeout(()=>URL.revokeObjectURL(a.href),30000),{once:true});
  a.click()
@@ -1264,7 +1323,7 @@ on('getPng',async()=>{
   offer(b,'はがき_裏面.png',tag('p','印刷用の画像を 1,181 × 1,748 ピクセルで出力しました。'))
  }catch{notice('保存できませんでした','写真と文字の量を確認してください。')}finally{URL.revokeObjectURL(u)}
 });
-function currentData(){return {format:'HagakiBiyori-1',business:!!stateSeed.business,excluded:[...excluded],book:book.map(r=>({...recipientData(r),reviewed:r.ok,...(r.syncKey?{syncKey:r.syncKey}:{})})),sender:plain(sender),opt,cards,card}}
+function currentData(){return {format:'HagakiBiyori-1',business:purpose==='business',excluded:[...excluded],book:book.map(r=>({...recipientData(r),reviewed:r.ok,...(r.syncKey?{syncKey:r.syncKey}:{})})),sender:plain(sender),opt,cards,card}}
 const textField=(s,n)=>typeof s==='string'?s.slice(0,n):'';
 function checkRows(rows){
  if(!Array.isArray(rows)||!rows.length||rows.length>3000||rows.some(r=>!r||typeof r!=='object'||!('addr' in r)||keys.some(k=>r[k]!=null&&(typeof r[k]!=='string'||r[k].length>(k==='note'?4000:k==='source'?500:256)))))throw Error('住所録の項目か件数を確認してください。');
@@ -1281,15 +1340,15 @@ function readState(data){
  });
  const o=data.opt||{};
  const removed=Array.isArray(data.excluded)?data.excluded.filter(k=>typeof k==='string'&&/^[0-9a-f]{64}$/.test(k)):[];
- return {book:fresh,removed,cards:list,sender:plain(data.sender),opt:{dx:clamp(+o.dx||0,-5,5),dy:clamp(+o.dy||0,-5,5),vertical:o.vertical!==false,guides:true,includeSender:o.includeSender!==false},card:Number.isInteger(data.card)?clamp(data.card,0,list.length-1):0}
+ return {book:fresh,removed,cards:list,sender:plain(data.sender),opt:{dx:offsetValue(o.dx),dy:offsetValue(o.dy),vertical:o.vertical!==false,guides:true,includeSender:o.includeSender!==false},card:Number.isInteger(data.card)?clamp(data.card,0,list.length-1):0}
 }
 function restore(obj){
- excluded=new Set(obj.removed);recentPartners.clear();
+ workspaceEpoch++;excluded=new Set(obj.removed);recentPartners=new Set();
  book=obj.book;cards=obj.cards;opt=obj.opt;sender=obj.sender;cur=book[0];$('search').value='';feedGroup('all');activateCard(obj.card,false);
  switchTab('to');switchFace('front');refreshNames(false,true);pending(false);revision++
 }
 function snapshot(html){
- const dataToSave=currentData();
+ const dataToSave={...currentData(),workspace:purpose};
  if(html)dataToSave.offline=true;
  const text=JSON.stringify(dataToSave).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
  if(new Blob([text]).size>64*1024*1024)return notice('作業データが大きすぎます','写真を減らして 64 MB 以内にしてください。');
@@ -1310,8 +1369,8 @@ const postalKeys=Object.keys(fields).filter(k=>k!=='group');
 const postal=r=>Object.fromEntries(postalKeys.map(k=>[k,r[k]||'']));
 const hasPostal=r=>postalKeys.some(k=>r[k]?.trim());
 const standalone=()=>!!parked;
-const sharing=()=>!parked&&!!$('cloudState')&&!$('cloudState').hidden;
-const localLabel=()=>standalone()?'端末で編集中':'はがき作成';
+const sharing=()=>isCompany()&&onlineEdition&&ready;
+const localLabel=()=>standalone()?'端末で編集中':purpose==='personal'?'ファイル保存のみ':'はがき作成';
 function markedButton(id,label,action,cls){
  const b=button(label,action,cls);b.id=id;return b
 }
@@ -1370,19 +1429,19 @@ function readCardFile(data){
  return next
 }
 async function openCardFile(data){
- const next=readCardFile(data),design=next.cards[0];
+ const epoch=workspaceEpoch,next=readCardFile(data),design=next.cards[0];
  await decodePictures(design);
+ if(epoch!==workspaceEpoch)return;
  const open=()=>{
   if(!parked){
    if(!pauseWorkspace()){
     use.disabled=true;use.textContent='自動保存の完了を待っています…';
     setTimeout(()=>{if(dlg.open&&body.contains(use))open()},250);return
    }
-   parked={book,cards,card,cur,excluded,recentPartners,sender,opt,dirty,face,tab,group:$('group').value,search:$('search').value};
-   recentPartners=new Set();
-   show('localReturn',true);show('partnerSync',false);
+   parked=captureDraft();
+   workspaceControls();
   }
-  restore(next);switchFace('back');close();
+  restore(next);restoreOffsets();switchFace('back');close();
   status('端末で編集中。自動保存は停止中です。変更は「保存」からファイルに残してください。')
  };
  const full=tag('p','「'+(design.label||'無題')+'」　宛先 '+data.recipients.length+' 件・差出人'+(data.sender?'あり':'なし'));
@@ -1394,14 +1453,65 @@ async function openCardFile(data){
  add.disabled=cards.length>=60;
  modal('はがきファイルを開く',full,tag('p','端末で開いた内容は共有されません。印刷前に宛先を再確認してください。'+(parked?'':'「元の作業へ」で今の一覧に戻れます。'),'notice'),use,add)
 }
+function captureDraft(){
+ return {book,cards,card,cur,excluded,recentPartners,sender,opt,dirty,face,tab,
+  group:$('group').value,search:$('search').value,topOpen:$('topDesign').open}
+}
+function restoreDraft(prev){
+ workspaceEpoch++;
+ ({book,cards,cur,excluded,recentPartners,sender,opt}=prev);
+ $('search').value=prev.search;feedGroup(prev.group);activateCard(prev.card,false);
+ $('topDesign').open=prev.topOpen;
+ switchTab(prev.tab);switchFace(prev.face);refreshNames(false,true);pending(prev.dirty);revision++;
+ restoreOffsets(false)
+}
+function workspaceControls(){
+ const company=isCompany();
+ $('app').dataset.purpose=purpose;
+ active('businessTab',purpose==='business');active('personalTab',purpose==='personal');
+ show('workspaceSwitch',!parked);show('localReturn',!!parked);
+ show('partnerSync',company&&onlineEdition);show('cloudState',company&&onlineEdition);
+ show('quote',company);show('companyFill',company);
+ if($('officePhoneOnly'))show('officePhoneOnly',company);
+ put('senderTitle',parked?'差出人':purposeLabel()+'の差出人');
+ put('senderHint',(parked?'このファイル':purposeLabel())+'の宛名面の左下に表示します。電話番号は任意です。')
+}
+function switchWorkspace(next){
+ if(parked||next===purpose||dlg.open||$('printArea').childElementCount||onlineEdition&&!ready)return;
+ if(isCompany()){
+  clearTimeout(delayedSave);
+  // Capture the company payload synchronously, before replacing the editor.
+  if(dirty&&!saving&&!saveMessage)saveWorkspace();
+  if(dlg.open)return
+ }
+ const draft=otherDraft;
+ otherDraft=captureDraft();
+ purpose=next;workspaceControls();
+ if(draft){
+  restoreDraft(draft);
+  status(purposeLabel()+'の住所録・差出人・はがきに戻りました。')
+ }else if(purpose==='personal'){
+  restore(readState({format:'HagakiBiyori-1',
+   book:[{addr:'',honor:'様',group:'個人',source:'手入力'}],
+   cards:[{...emptyCard('年賀状・余白にひと言'),noteMode:true,noteText:personalGreeting}]
+  }));
+  switchFace('back');$('topDesign').open=false;restoreOffsets();
+  status('羊の見本にひと言を添えます。個人用の住所録と文面は「保存」から端末に残してください。')
+ }else{
+  // A standalone personal HTML backup carries no company workspace.
+  restore(readState({format:'HagakiBiyori-1',book:[{addr:'',group:'取引先',source:'手入力'}],
+   sender:office,cards:[...officeCards(),...cardsDefault()]}));
+  restoreOffsets();status('オフラインの会社用です。変更は端末に保存してください。')
+ }
+ resumeWorkspace()
+}
+on('businessTab',()=>switchWorkspace('business'));
+on('personalTab',()=>switchWorkspace('personal'));
 function returnWorkspace(){
  if(!parked)return;
  const prev=parked;
  parked=null;
- ({book,cards,cur,excluded,recentPartners,sender,opt}=prev);
- $('search').value=prev.search;feedGroup(prev.group);activateCard(prev.card,false);
- switchTab(prev.tab);switchFace(prev.face);refreshNames(false,true);pending(prev.dirty);revision++;
- show('localReturn',false);resumeWorkspace();status('元の作業に戻りました。')
+ workspaceControls();restoreDraft(prev);resumeWorkspace();status('元の作業に戻りました。')
 }
 on('localReturn',()=>{
  if(dirty)ask('元の作業に戻る','ファイルの未保存の変更は失われます。先に「保存」から端末に残してください。',returnWorkspace,'保存せず戻る');
@@ -1412,15 +1522,21 @@ on('open',()=>$('projectFile').click());
 fileInput('projectFile',async f=>{
  try{
   if(f.size>64*1024*1024)throw Error();
-  const data=JSON.parse((await f.text()).replace(/^\uFEFF/,''));
+  const epoch=workspaceEpoch,data=JSON.parse((await f.text()).replace(/^\uFEFF/,''));
+  if(epoch!==workspaceEpoch)return;
   if(data?.format===cardFormat||/\.hagaki$/i.test(f.name))return await openCardFile(data);
+  const source=data.workspace??(data.business===false?'personal':'business');
+  if(source!==purpose||purpose==='business'&&data.business===false){
+   return notice('用途が違うバックアップです',(parked?'「元の作業へ」で戻り、':'')+'「'+(purpose==='personal'?'会社用':'個人用')+'」に切り替えてから開いてください。')
+  }
   const next=readState(data);
-  ask('作業データを開く','住所録 '+next.book.length+' 件とはがき '+next.cards.length+' 種類に入れ替えます。'+(sharing()?'共有先も更新されます。未保存の変更は失われます。':'未保存の変更と選択は失われます。'),()=>{restore(next);touch('作業データを開きました。')},'開く')
+  ask('作業データを開く','住所録 '+next.book.length+' 件とはがき '+next.cards.length+' 種類に入れ替えます。'+(sharing()?'共有先も更新されます。未保存の変更は失われます。':'未保存の変更と選択は失われます。'),()=>{restore(next);saveOffsets();touch('作業データを開きました。')},'開く')
  }catch{notice('ファイルを開けません','はがき日和で保存した .hagaki または作業データ（JSON）を選んでください。上限は64 MBです。HTML はブラウザーで直接開きます。')}
 });
 
 if(office.phone){
  const fillPhone=markedButton('officePhoneOnly','会社の電話番号を入力',()=>{
+  if(!isCompany())return;
   const apply=()=>{$('s_phone').value=office.phone;$('s_phone').dispatchEvent(new Event('input',{bubbles:true}))};
   if(sender.phone&&sender.phone!==office.phone)ask('電話番号を変更','差出人の電話番号だけを見積書の会社電話番号に変更します。',apply,'変更する');
   else apply()
@@ -1428,11 +1544,13 @@ if(office.phone){
  $('companyFill').after(fillPhone)
 }
 on('companyFill',()=>{
+ if(!isCompany())return;
  const apply=()=>{sender=plain({...office,phone:office.phone||sender.phone});opt.includeSender=true;sync();touch('会社情報を反映しました。所在地と電話番号をご確認ください。')};
  if(Object.values(sender).some(s=>s.trim()))ask('差出人の入れ替え','会社名と所在地を入力し、登録済みの会社電話番号があれば反映します。個人名や部署名は消えます。',apply,'入れ替える');
  else apply()
 });
 function quotePanel(){
+ if(!isCompany())return;
  const b=button('見積CSVを選ぶ',()=>$('estimateFile').click(),'primary');b.id='pickEstimates';
  modal('見積もりから宛名を追加',tag('p','顧客名と敬称を読み取り、使う宛先だけを選べます。見積金額や作業場所は住所録に保存しません。'),
  tag('p','郵送先は取引先に確認して入力してください。相談への回答と季節のご案内では、送付の可否を別々にご確認ください。','notice'),b,
@@ -1443,8 +1561,9 @@ on('quote',quotePanel);
 fileInput('estimateFile',async f=>{
  try{
   if(f.size>8*1024*1024)throw Error('8 MB 以内に分割してください。');
+  const epoch=workspaceEpoch;
   const items=EstimateImport.read(new Uint8Array(await f.arrayBuffer()));
-  quoteList(items,false)
+  if(isCompany()&&epoch===workspaceEpoch)quoteList(items,false)
  }catch(e){notice('見積CSVを読めませんでした',e.message||'顧客名の列を確認してください。')}
 });
 function quoteList(items,demo){
@@ -1493,13 +1612,15 @@ on('csv',()=>{
  bar.append(portion,button('全 '+book.length+' 件を保存',()=>exportCSV(book)));
  modal('住所録の CSV',tag('p','選択分は宛名と住所に使う項目だけを保存します。全件保存には未確認の宛先、グループ、出典、確認メモ、香典記録も含まれます。','notice'),bar,
  button('CSV・タブ区切りの住所録を読み込む',()=>$('csvFile').click()),
- button('見積CSVから宛名候補を選ぶ',quotePanel),
+ ...(isCompany()?[button('見積CSVから宛名候補を選ぶ',quotePanel)]:[]),
  tag('small','見出しの例　氏名／郵便番号／住所／敬称。UTF-8・Shift_JIS などに対応。最大3,000件。Excel で郵便番号の先頭の 0 を残すには、文字列として開いてください。'))
 });
 fileInput('csvFile',async f=>{
  try{
   if(f.size>32*1024*1024)throw Error('32 MB を超えています。');
+  const epoch=workspaceEpoch;
   const add=checkRows(PostCSV.decode(new Uint8Array(await f.arrayBuffer())));
+  if(epoch!==workspaceEpoch)return;
   const importBook=(append)=>{
    if(!append){recentPartners.clear();excluded.clear()}
    close();book=append?book.concat(add):add;startAt(add[0]);touch(add.length+' 件を未確認の状態で読み込みました。')
@@ -1535,17 +1656,31 @@ fileInput('atdFile',async f=>{
  if(r.images.length||r.messages.length)list.push(chosen);
  check();modal('以前の裏面から素材を選ぶ',...list)
 });
+function moveTo(id){$(id).scrollIntoView({block:'start'})}
+on('jumpEdit',()=>moveTo('editor'));
+on('jumpPreview',()=>moveTo('canvas'));
 on('help',()=>modal('はがき日和の使い方',
- tag('p','① リストの名前を押すと宛名面の見本が切り替わります。チェック欄で内容を確認して選択します。名前が決まらない場合は確認メモを参照し、入力してください。'),
- tag('p','② 「裏面」の「挨拶文をつくる」で文例を選ぶか、白紙から書きます。「裏面に入れる」で反映します。文面は選んだ宛先に共通です。'),
- tag('p','裏面の「縦書き」「横書き」で本文の向きを選びます。絵柄入りはがきには「余白に追い刷り」を選びます。必要なら「位置を調整」を押して青い枠を動かしてください。挨拶文だけを原寸で印刷します。'),
- tag('p','裏面の「上部のデザイン」で文字、羊の絵、干支の印、画像を追加できます。年賀状は追加ボタンで別のはがきとして作れます。'),
- tag('p','③ 宛名を刷ってある場合は「裏面だけ印刷」。両面とも刷る場合は「手動で両面」で順番を選びます。まず1枚で試し、乾かしてから裏返します。MG6330の自動両面にも切り替えられます。'),
- tag('p','④ 「保存」から今のはがきを .hagaki で端末に残せます。次回は「開く」から選びます。アプリごと保存した HTML は直接開けます。','notice'),
- tag('p','「見積CSV」で顧客名と敬称を取り込めます。郵送先を別に確認し、送ってよい相手だけ選んでください。差出人には会社サイトの情報を利用できます。'),
- tag('p','オンライン版は見積もりアプリのログインを共用し、表示中は30秒ごとに取引先を確認します。住所録、差出人、写真・文面は同じ管理者アカウントに自動保存されます。'),
- tag('small','旧住所録 .ata は元のソフトから CSV に書き出して読み込みます。旧原稿 .atd は素材の抽出に対応し、元の配置は復元しません。')));
-window.addEventListener('beforeunload',e=>{if(dirty||parked?.dirty){e.preventDefault();e.returnValue=''}});
+ tag('p',parked?'「元の作業へ」で、ファイルを開く前の住所録に戻ります。':
+  '今は「'+purposeLabel()+'」です。会社用と個人用で住所録・差出人・はがきを分けています。切り替えても編集中の内容はこの画面に残ります。','notice'),
+ tag('p',sharing()?'会社用は同じ管理者アカウントに自動保存します。表示中は30秒ごとに見積もりの取引先を確認します。':
+  'この作業はクラウドに保存されません。ページを閉じる前に「保存」からファイルに残してください。'),
+ tag('small','個人用の住所録と全デザインを残すには「保存」→「作業データを保存（JSON）」。次回は個人用に切り替えて「開く」で復元します。'),
+ button('差出人を編集する',()=>{close();switchFace('front');switchTab('from');moveTo('editor')}),
+ tag('small','「宛名面」→「差出人」で郵便番号・住所・氏名を入力します。電話番号は任意です。'),
+ button('宛先を選ぶ',()=>{close();switchFace('front');switchTab('to');moveTo('book')}),
+ tag('small','「宛先を選ぶ」横の「新規」で相手を追加し、印刷したい相手にチェックを入れます。住所や氏名を直すとチェックが外れます。'),
+ tag('strong','羊の年賀状にひと言だけ印刷する'),
+ tag('p','「個人用」→「裏面」→「余白に追い刷り」で「追い刷りする挨拶文」を入力します。「位置を調整」で青い枠を余白に移動します。'),
+ tag('small','「裏面だけ印刷」→「裏面 1 枚をプレビュー」で文字だけが出ることを確認し、はがきサイズの別紙に倍率100％で試してください。宛先の選択は不要です。'),
+ button('裏面の絵柄や文章を変える',()=>{close();switchFace('back');moveTo('canvas')}),
+ tag('small','「はがき」の一覧からお礼状などに切り替えたり、「挨拶文をつくる」から文例を選んだりできます。'),
+ button('両面プレビューを開く',()=>duplexPanel(true)),
+ tag('small','「手動で両面」では1面ずつ印刷し、裏返す順番を確認できます。実際の印刷画面は「印刷・PDF保存」を押した場合にだけ開きます。'),
+ tag('p','「宛名面」→「位置調整」で、左右・上下を5 mm刻みで選ぶか、小数で入力します。オンライン版では印刷位置を用途別にこのブラウザーに保存します。'),
+ tag('small','「保存」から1枚のデザインを .hagaki に保存できます。開いたファイルの中身はクラウドに自動保存しません。'),
+ tag('small','旧住所録 .ata は元のソフトで CSV に書き出して読み込みます。旧原稿 .atd は素材の抽出に対応し、元の配置は復元しません。')));
+function hasChanges(){return dirty||parked?.dirty||otherDraft?.dirty}
+window.addEventListener('beforeunload',e=>{if(hasChanges()){e.preventDefault();e.returnValue=''}});
 document.addEventListener('keydown',e=>{
  if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.isComposing)return;
  const k=e.key.toLowerCase();
@@ -1567,11 +1702,13 @@ async function exclusionId(k){
 }
 async function removePartner(){
  const item=cur,scope=excluded;
+ let removedKey;
  if(item.syncKey){
-  try{scope.add(await exclusionId(item.syncKey))}
+  try{removedKey=await exclusionId(item.syncKey)}
   catch{return notice('除外できません','この端末では除外設定を保存できません。Chrome または Edge の最新版で開いてください。')}
  }
  if(scope!==excluded||!book.includes(item)||book.length<2)return;
+ if(removedKey)scope.add(removedKey);
  recentPartners.delete(item);book=book.filter(r=>r!==item);
  startAt(book[0]);touch('1件を外しました。');syncPaint()
 }
@@ -1603,12 +1740,14 @@ function pauseWorkspace(){
  clearTimeout(delayedSave);show('cloudState',false);return true
 }
 function resumeWorkspace(){
- if(!onlineEdition)return;
+ if(!sharing())return;
  show('cloudState',true);show('partnerSync',true);
+ if(blocked)status(saveMessage);
  if(dirty)queueSave();
  resumed()
 }
 function showStorage(){
+ if(!sharing())return;
  const message=saveMessage||'住所録、差出人、裏面の文章と写真は、同じ管理者アカウントで共有されます。チェックした印刷対象は保存されません。';
  const controls=[tag('p',message,saveMessage?'notice':''),tag('small','保存できる作業データは全体で約4 MBです。容量を超えたら、先に端末に控えを保存してから写真を減らしてください。')];
  if(!blocked)controls.push(button('今すぐ保存',()=>{close();saveWorkspace()},'primary'));
@@ -1618,14 +1757,14 @@ function showStorage(){
 }
 on('cloudState',showStorage);
 function queueSave(){
- if(parked||!onlineEdition||!ready||blocked)return;
+ if(!sharing()||blocked||saving)return;
  clearTimeout(delayedSave);
  clockLabel('保存待ち');delayedSave=setTimeout(saveWorkspace,1200)
 }
 async function saveWorkspace(){
- if(parked||!onlineEdition||!ready||saving||blocked)return;
+ if(!sharing()||saving||blocked)return;
  clearTimeout(delayedSave);saving=true;
- const at=revision;
+ const at=businessEdit;
  clockLabel('保存中…');
  try{
   const payload=JSON.stringify({revision:version,data:currentData()});
@@ -1633,7 +1772,12 @@ async function saveWorkspace(){
   const response=await api('',payload);
   if(!response.revision)throw apiError(500);
   version=response.revision;saveMessage='';
-  if(at===revision){pending(false);clockLabel('保存済み '+nowLabel())}
+  // A late company response must never mark personal edits as saved.
+  if(at===businessEdit){
+   if(isCompany())pending(false);
+   else if(otherDraft)otherDraft.dirty=false;
+   clockLabel('保存済み '+nowLabel())
+  }
  }catch(e){
   blocked=e.code===409;
   saveMessage=blocked?'別の画面で更新されました。上書きを停止しました。この画面の内容を端末に保存してから、最新の内容を読み直してください。':
@@ -1641,11 +1785,15 @@ async function saveWorkspace(){
    e.code===401?'ログインが必要です。未保存分を端末に保存してからログインし直してください。':
    '保存できませんでした。通信状態を確認して再試行してください。';
   clockLabel(blocked?'保存が競合':e.code===413?'容量超過':'保存に失敗',true);
+  if(!isCompany()){status('会社用の保存が完了していません。会社用に戻ってご確認ください。');return}
   status(saveMessage);
   if(!dlg.open&&[409,413,401].includes(e.code))showStorage()
  }finally{
   saving=false;
-  if(at!==revision&&!blocked)queueSave()
+  if(at!==businessEdit&&!blocked){
+   if(isCompany())queueSave();
+   else status('会社用に未保存の変更があります。会社用に戻ると保存を再開します。')
+  }
  }
 }
 function syncPaint(){
@@ -1661,6 +1809,7 @@ function syncPaint(){
  $('undoExclusions').disabled=checking
 }
 function openPartners(){
+ if(!sharing())return;
  const info=tag('p','','notice');info.id='partnerInfo';info.setAttribute('role','status');
  const check=button('今すぐ同期',pull,'primary');check.id='syncNow';
  const showNew=button('追加した宛先を表示',()=>{
@@ -1676,18 +1825,19 @@ function openPartners(){
 }
 on('partnerSync',openPartners);
 async function pull(){
- if(parked||!ready||checking||blocked||document.hidden)return;
+ if(!sharing()||checking||blocked||document.hidden)return;
+ const epoch=workspaceEpoch;
  checking=true;syncPaint();
  try{
   const {rows}=await api('/partners');
-  if(parked)return;
+  if(epoch!==workspaceEpoch||!sharing())return;
   if(!Array.isArray(rows))throw apiError(500);
   const scope=excluded,ignored=[];
   if(scope.size){
    const possible=PartnerNames.plan({book,rows}).add;
    for(const r of possible)if(scope.has(await exclusionId(r.syncKey)))ignored.push(r.syncKey)
   }
-  if(parked||scope!==excluded||blocked)return;
+  if(epoch!==workspaceEpoch||!sharing()||scope!==excluded||blocked)return;
   const {add,invalid}=PartnerNames.plan({book,rows,ignored});
   const placeholder=book.length===1&&book[0].source==='手入力'&&!named(book[0])&&!book[0].addr&&!book[0].zip&&!book[0].addr2&&!dirty&&!version;
   const fresh=add.slice(0,3000-book.length+Number(placeholder)).map(entry);
@@ -1701,11 +1851,14 @@ async function pull(){
   lastAdded=fresh.length;checkedAt=nowLabel();
   checkMessage=fresh.length<add.length?'住所録の上限は3,000件です。':invalid?'空欄などで判別できなかった宛名が '+invalid+' 件あります。':''
  }catch(e){
+  if(epoch!==workspaceEpoch||!sharing())return;
   checkMessage=e.code===401?'ログインが切れました。控えを保存してログインし直してください。':'見積もりを取得できません。自動で再試行します。'
  }finally{checking=false;syncPaint()}
 }
 async function initializeCloud(){
+ workspaceControls();
  if(!onlineEdition){
+  restoreOffsets();
   $('cloudState').hidden=true;$('toEstimates').hidden=true;$('partnerSync').hidden=true;
   status('この控えはオフラインです。「保存」で編集内容を端末に残せます。');return
  }
@@ -1719,9 +1872,10 @@ async function initializeCloud(){
    restore(readState(saved.data));version=saved.revision;
    clockLabel('保存済み')
   }
-  ready=true;$('app').inert=false;
+  restoreOffsets();ready=true;$('app').inert=false;
   status('住所録と裏面はこの管理者アカウントに自動保存されます。');
-  await pull()
+  if(location.hash==='#sheep')switchWorkspace('personal');
+  else await pull()
  }catch(e){
   ready=false;
   modal('はがき日和を開けませんでした',tag('p',e.code===401?'もう一度ログインしてください。':'住所録の読み込みに失敗しました。データ保護のため保存は停止しています。'),
@@ -1730,7 +1884,7 @@ async function initializeCloud(){
  }
 }
 function resumed(){
- if(parked||!onlineEdition||!ready||document.hidden)return;
+ if(!sharing()||document.hidden)return;
  pull();
  if(dirty&&saveMessage&&!blocked)saveWorkspace()
 }
@@ -1739,7 +1893,7 @@ if(onlineEdition){
  window.addEventListener('online',resumed);
  window.addEventListener('focus',resumed);
  document.addEventListener('visibilitychange',resumed);
- window.addEventListener('pageshow',e=>{if(e.persisted&&!dirty&&!parked)location.reload()})
+ window.addEventListener('pageshow',e=>{if(e.persisted&&!hasChanges()&&!parked)location.reload()})
 }
 initializeCloud();
 

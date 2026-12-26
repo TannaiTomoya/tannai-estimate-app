@@ -701,3 +701,62 @@ a{color:#7ec8ff}
  @media(max-width:490px){.demoActions button{font-size:13px;padding:7px 5px}.demoActions #proofPrint{flex-basis:100%}}
  @media(max-width:430px){.proofSheet + .between{font-size:13px}}
 }
+
+@media screen {
+ header>.switch{position:static;transform:none}
+ header .biTitle{white-space:nowrap}
+ #workspaceSwitch{display:flex;gap:3px;padding:3px;border:1px solid var(--line);background:var(--field);border-radius:5px}
+ #workspaceSwitch button{min-height:36px;padding:6px 14px;background:transparent;border-color:transparent;color:#b4cfde}
+ #workspaceSwitch button:hover{border-color:var(--line);color:white}
+ #workspaceSwitch .active{background:#10332f;color:var(--mint);border-color:#327062}
+ #workspaceSwitch #personalTab.active{background:#122f49;color:#a9d7ff;border-color:#397cb5}
+ #workspaceSwitch button:focus-visible{outline:2px solid;outline-offset:1px}
+ .actions #help{display:inline-flex}
+ #jumpEdit,#jumpPreview,#personalNotice{display:none}
+ #app[data-purpose="personal"] #personalNotice{
+  display:inline-block;color:#a9d7ff;background:#122f49;border:1px solid #397cb5;
+  white-space:nowrap;font-size:12px;padding:5px 8px;border-radius:3px
+ }
+ #app[data-purpose="personal"] :is(#cloudState,#quote,#partnerSync,#companyFill,#officePhoneOnly){display:none}
+ #alignPane .grid>*{min-width:0}
+ #alignPane :is(input,select){font-variant-numeric:tabular-nums}
+ #offsetHint{color:var(--mint)}
+ #offsetHint:empty{display:none}
+ @media(max-width:1360px){
+  #stateLabel{display:none}
+  #workspaceSwitch button{padding-inline:10px}
+  header .actions button{padding-inline:8px}
+ }
+ @media(max-width:1220px){
+  header .brand svg,header .actions .ico,header>.switch .ico{display:none}
+  header{gap:6px;padding-inline:10px}
+  #workspaceSwitch button,header>.switch button{min-width:0;font-size:13px;padding-inline:8px}
+ }
+ @media(max-width:940px){
+  #app #help .ico{display:none}
+  header .actions button{padding-inline:6px}
+  header .brand{gap:6px}
+ }
+ @media(max-width:790px){
+  #workspaceSwitch{margin-left:auto}
+  header .actions{flex:1 0 100%}
+  header .actions button{flex:1;min-height:35px}
+  .canvasBar{gap:6px}
+  #app .switch.sm button{min-width:0;padding:4px 6px}
+  #guideWrap{font-size:12px}
+  #jumpEdit,#jumpPreview{display:inline-flex;padding:5px 8px;font-size:12px}
+  #jumpPreview{width:calc(100% - 32px);margin:10px 16px 0}
+  #editor{scroll-margin-top:4px}
+  #backTools #makeYear{padding:6px}
+  #app #canvas{min-height:402px;height:min(74vh,530px)}
+  #alignPane :is(input,select){font-size:16px}
+  #app footer>.status{min-width:0;flex:1 1 100px}
+  #app footer>.row{flex-shrink:0}
+ }
+ @media(max-width:380px){
+  #workspaceSwitch button{padding-inline:6px}
+  #app #duplex,#app #print,#app #selection{padding-inline:3px}
+  .canvasBar{gap:4px}
+  #guideWrap{font-size:11px}
+ }
+}
