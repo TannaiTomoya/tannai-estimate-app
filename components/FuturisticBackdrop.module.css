@@ -30,6 +30,10 @@
   animation: drift 12s linear infinite;
 }
 
+.root[data-static-backdrop] .scan {
+  animation: none;
+}
+
 .canvas {
   position: absolute;
   inset: 0;

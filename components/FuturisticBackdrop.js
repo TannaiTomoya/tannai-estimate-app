@@ -24,11 +24,31 @@ export default function FuturisticBackdrop() {
     );
     camera.position.z = 6;
 
-    const renderer = new THREE.WebGLRenderer({
+    const options = {
       antialias: true,
       alpha: true,
       powerPreference: "low-power",
-    });
+    };
+    const { pathname, search } = window.location;
+    const next = new URLSearchParams(search).get("next") || "";
+    let renderer;
+    if (pathname === "/login" && /^\/hagaki(?:[?#]|$)/.test(next)) {
+      // The postcard login must also work in browsers without WebGL 2.
+      // Reuse the actual context so we don't allocate a second one for a probe.
+      try {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("webgl2", options);
+        if (context) renderer = new THREE.WebGLRenderer({ ...options, canvas, context });
+      } catch {
+        // Some managed browsers throw instead of returning a null context.
+      }
+      if (!renderer) {
+        mount.parentElement.dataset.staticBackdrop = "";
+        return;
+      }
+    } else {
+      renderer = new THREE.WebGLRenderer(options);
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.setClearColor(0x000000, 0);
