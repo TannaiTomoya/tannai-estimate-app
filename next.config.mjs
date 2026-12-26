@@ -19,6 +19,7 @@ const nextConfig = {
   // PDF ルートは実行時に日本語フォントを読むため、Vercel の関数バンドルに含める
   outputFileTracingIncludes: {
     "/estimate/public-head.html": ["./public/estimate/head.html"],
+    "/estimate/practice.html": ["./public/estimate/head.html", "./public/estimate/head.js", "./public/estimate/head-help.js"],
     "/estimate/head-model.json": ["./public/estimate/head.html", "./public/estimate/head.js"],
     "/office": ["./public/estimate/head.html"],
     "/office/cad": ["./assets/office/cad.html"],

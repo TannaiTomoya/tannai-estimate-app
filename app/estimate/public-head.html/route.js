@@ -8,7 +8,7 @@ export async function GET() {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   };
   try {
     const [html, rate] = await Promise.all([loadTemplate(), readPublicRate()]);

@@ -6,6 +6,7 @@
   const dialog = byId("headHelp");
   if (!dialog?.showModal) return;
   const office = document.documentElement.dataset.office === "head";
+  const practice = document.documentElement.dataset.practice !== undefined;
   const terms = [
     ["鋼材単価", "鋼材 1 kg の仕入れ値です。部品ごとの単価があればそちらを使います。"],
     ["材料の掛け率", "仕入れ額に掛ける倍率です。例えば1万円の1.2倍は1万2千円です。"],
@@ -85,6 +86,23 @@
       target: "print", jump: "印刷プレビューの場所へ",
     },
   };
+  if (practice) {
+    Object.assign(topics.save, {
+      title:"保存ボタンを試す",
+      steps:["「保存の練習」を押すと、練習できたことを知らせるメッセージが出ます。"],
+      note:"実際の下書きやファイルは作成されません。",
+      target:"saveEstimate", jump:"保存の練習へ",
+    });
+    Object.assign(topics.print, {
+      title:"印刷プレビューを見る",
+      steps:topics.print.steps.slice(0,2),
+      note:"練習中はプレビューだけを確認できます。印刷やPDF保存はできません。",
+    });
+    byId("tourStart").textContent = "練習ガイドを最初から見る";
+    byId("tourCosts").textContent = "練習用の6項目を順に見る";
+    byId("tourHint").textContent = "緑の枠をたどります。練習中に入力した内容は、練習を終えると消えます。";
+    byId("tourEnd").textContent = "案内を閉じる";
+  }
   if (office) {
     topics.publish = {
       title: "公開作例の金額を変える",
@@ -106,9 +124,9 @@
     parent.append(node);
     return node;
   };
-  byId("helpIntro").textContent = office
-    ? "今回の見積もりだけを直すなら、公開は不要です。"
-    : "ここは試算用です。入力した内容はこのブラウザに保存されます。";
+  byId("helpIntro").textContent = practice
+    ? "練習モードです。作例を自由に変えてみてください。"
+    : "初めての方は、緑の「練習モードで始める」を押してください。";
 
   function index() {
     byId("helpIndex").hidden = false;
@@ -122,6 +140,7 @@
     byId("helpIndex").hidden = true;
     byId("helpDetail").hidden = false;
     byId("tourCosts").hidden = inEditor || key !== "costs";
+    byId("practiceCosts").hidden = practice || byId("tourCosts").hidden;
     const heading = byId("helpHeading");
     heading.textContent = inEditor ? "公開する6項目の意味" : topic.title;
     const steps = byId("helpSteps"), definitions = byId("helpTerms");
@@ -232,8 +251,14 @@
     ["labor", "1人1日の工賃", "1人分の日当を入れます。2人で2日、日当5万円なら1台の工賃は20万円です。"],
     ["misc", "諸経費", "案件全体の金額です。台数が増えても1回だけ加えます。"],
   ].map(([id, title, text]) => [field(id, "label"), title, text]);
+  if (practice) {
+    general[0][2] = "外径を変えてみましょう。練習中の変更は保存されません。「次へ」で緑の枠が移ります。";
+    general[10] = [() => byId("saveEstimate"), "保存ボタンを試す", "「保存の練習」を押してみましょう。下書きやファイルは作りません。"];
+    general[11][2] = "プレビューで図面と金額を確認しましょう。「完了」後も練習できます。終わるときは上の「練習を終了」を押します。";
+    costs[0][2] = "1 kg の仕入れ値を税抜で入れてみましょう。練習中の変更は保存されません。";
+  }
 
-  let steps, position, current, frame, observer;
+  let steps, position, current, pendingLocate, observer;
   const viewport = window.visualViewport;
   function locate() {
     if (!steps || document.querySelector("dialog[open]")) return;
@@ -264,8 +289,8 @@
     window.scrollTo({top:window.scrollY + rect.top - inset - gap, behavior:"instant"});
   }
   function refresh() {
-    if (frame) cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(locate);
+    if (pendingLocate) cancelAnimationFrame(pendingLocate);
+    pendingLocate = requestAnimationFrame(locate);
   }
   function showStep(index) {
     position = index;
@@ -285,7 +310,7 @@
   function endTour() {
     if (!steps) return;
     steps = null;
-    if (frame) cancelAnimationFrame(frame);
+    if (pendingLocate) cancelAnimationFrame(pendingLocate);
     observer.disconnect();
     window.removeEventListener("keydown", escape, true);
     window.removeEventListener("resize", refresh);
@@ -326,4 +351,68 @@
     else showStep(position + 1);
   };
   byId("tourEnd").onclick = endTour;
+
+  if (practice) {
+    // The child never needs data from the parent. Report readiness only.
+    if (!window.HeadUI?.current) return;
+    startTour(location.hash === "#costs" ? costs : general);
+    if (window.parent !== window) window.parent.postMessage("head-practice-ready", "*");
+    return;
+  }
+
+  // Keep the editing document and its pending saves entirely separate. Even
+  // on a failed load, leave the original editor inert until explicit exit.
+  const room = byId("practiceDialog"), confirmExit = byId("practiceConfirm");
+  const waiting = byId("practiceWait"), retry = byId("practiceRetry");
+  let frame, timeout;
+  function discard() {
+    clearTimeout(timeout);
+    frame?.remove();
+    frame = null;
+  }
+  function loadPractice(costsOnly) {
+    discard();
+    waiting.hidden = false;
+    retry.hidden = true;
+    byId("practiceStatus").textContent = "練習用の作例を準備しています…";
+    frame = document.createElement("iframe");
+    frame.id = "practiceFrame";
+    frame.title = "改良ヘッドの練習画面";
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.referrerPolicy = "no-referrer";
+    frame.style.visibility = "hidden";
+    frame.src = "/estimate/practice.html" + (costsOnly ? "#costs" : "");
+    room.append(frame);
+    timeout = setTimeout(() => {
+      discard();
+      byId("practiceStatus").textContent = "練習画面を開けませんでした。元の見積もりはそのままです。";
+      retry.hidden = false;
+    }, 15000);
+    retry.onclick = () => loadPractice(costsOnly);
+  }
+  window.addEventListener("message", event => {
+    if (!frame || event.source !== frame.contentWindow || event.data !== "head-practice-ready") return;
+    clearTimeout(timeout);
+    waiting.hidden = true;
+    frame.style.visibility = "visible";
+    frame.focus();
+  });
+  function enter(costsOnly) {
+    endTour();
+    unmark();
+    dialog.close();
+    room.showModal();
+    loadPractice(costsOnly);
+  }
+  byId("practiceStart").hidden = byId("practiceHint").hidden = false;
+  byId("practiceStart").onclick = () => enter(false);
+  byId("practiceCosts").onclick = () => enter(true);
+  byId("practiceExit").onclick = () => confirmExit.showModal();
+  room.oncancel = event => { event.preventDefault(); confirmExit.showModal(); };
+  byId("practiceContinue").onclick = () => confirmExit.close();
+  byId("practiceFinish").onclick = () => {
+    confirmExit.close();
+    discard();
+    room.close();
+  };
 })();

@@ -400,6 +400,45 @@ html:has(#headHelp[open]){overflow:hidden}
 }
 @media print{#headTour{display:none!important}}
 
+/* The real editor stays behind an inert modal for the entire practice session. */
+#headHelp #practiceStart,#headHelp #practiceCosts{margin:0 0 10px}
+#headHelp #practiceCosts{margin-top:12px;margin-bottom:0}
+#headHelp #practiceHint{margin:-3px 2px 15px;line-height:1.55;font-size:15px}
+html:has(#practiceDialog[open]){overflow:hidden}
+#practiceDialog,#practiceConfirm{margin:auto;color:var(--ink);border:none;padding:0}
+#practiceDialog{width:100%;height:100%;height:100dvh;max-width:none;max-height:none;background:var(--bg);overflow:hidden}
+#practiceDialog[open]{display:flex;flex-direction:column}
+#practiceDialog::backdrop{background:white}
+#practiceBar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;
+  padding:8px clamp(14px,3vw,48px);color:white;background:#12405a}
+#practiceBar strong{display:inline-flex;gap:8px;align-items:center;font-size:18px}
+#practiceBar svg{width:23px;height:23px;stroke:#9feacf;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round}
+#practiceBar p{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:15px;color:#d6f7ff}
+#practiceBar button,#practiceConfirm button,#practiceRetry{min-height:44px;font-size:16px}
+#practiceExit{color:#163d55}
+#practiceFrame{display:block;width:100%;border:none;flex:1;min-height:0;background:var(--bg)}
+#practiceWait{position:absolute;left:0;right:0;top:40%;text-align:center;padding:20px;font-size:17px}
+#practiceRetry{margin-top:16px}
+#practiceConfirm{width:min(440px,93vw);border-radius:12px;padding:22px;font-size:16px}
+#practiceConfirm::backdrop{background:#0d2635ab}
+#practiceConfirm h2{font-size:20px}
+#practiceConfirm p{margin:10px 0 18px;line-height:1.7}
+#practiceConfirm div{display:flex;gap:9px;flex-wrap:wrap}
+#practiceConfirm button{flex:auto}
+[data-practice] :is(#saveCad,#dxf,#inquire,#transferNote,#openEstimate,#draftHistory,.draftState small,.other a){display:none!important}
+@media(max-width:630px){
+  #practiceBar{padding:6px 12px}
+  #practiceBar strong{font-size:16px}
+  #practiceBar p{display:grid;gap:0;font-size:13px}
+  #practiceBar svg,#practiceBar .longHint{display:none}
+  #practiceBar button{padding:7px 10px;font-size:15px}
+}
+@media(max-width:360px){
+  [data-practice] #headTour .tourNav{gap:5px}
+  [data-practice] #headTour button{font-size:15px;padding-inline:7px}
+  [data-practice] #headTour #tourNext{min-width:80px}
+}
+
 #paperOutput{display:none}
 #headPrintDialog{
   --hp-ink:#162f3b;--hp-accent:#006c5b;--hp-rule:#d0dcdf;
@@ -463,6 +502,8 @@ html:has(#headHelp[open]){overflow:hidden}
   body #paperOutput{display:block!important;position:static!important;margin:0!important;padding:0!important;background:white!important;overflow:visible!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   body #paperOutput>svg{display:block;position:static!important;margin:0;padding:0;max-width:none!important;max-height:none!important;break-inside:avoid;page-break-inside:avoid}
   body #paperOutput>svg+svg{break-before:page;page-break-before:always}
+  html[data-practice] body #paperOutput,body:has(#practiceDialog[open]) #paperOutput{display:none!important}
+  html[data-practice] body::before,body:has(#practiceDialog[open])::before{content:"練習モードでは印刷できません。"}
 }
 </style>
 </head>
@@ -617,13 +658,16 @@ html:has(#headHelp[open]){overflow:hidden}
   <div id="helpBody">
     <div id="helpIndex">
       <p id="helpIntro"></p>
-      <button type="button" class="primary tourLaunch" id="tourStart" aria-describedby="tourHint" hidden>操作ガイドを始める<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
-      <p id="tourHint">「次へ」で緑の枠が順に移ります。見るだけでも進めます。実際に入力すると、今の下書きに自動保存されます。</p>
+      <button type="button" class="primary tourLaunch" id="practiceStart" aria-describedby="practiceHint" hidden>練習モードで始める<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <p id="practiceHint" hidden>標準の作例で緑の枠をたどります。寸法や材料明細を変えても、今の見積もりや下書きには残りません。</p>
+      <button type="button" class="tourLaunch" id="tourStart" aria-describedby="tourHint" hidden>今の見積もりでガイドを始める<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <p id="tourHint">「次へ」で緑の枠が移ります。こちらで入力した内容は今の下書きに自動保存されます。</p>
       <div id="helpMenu"></div>
     </div>
     <div id="helpDetail" hidden>
       <h3 id="helpHeading" tabindex="-1"></h3>
-      <button type="button" class="tourLaunch" id="tourCosts" hidden>6項目を順に見る<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button type="button" class="primary tourLaunch" id="practiceCosts" hidden>6項目を練習する（保存なし）<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button type="button" class="tourLaunch" id="tourCosts" hidden>今の見積もりで6項目を見る<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       <ol id="helpSteps"></ol>
       <dl id="helpTerms"></dl>
       <p id="helpNote"></p>
@@ -646,6 +690,19 @@ html:has(#headHelp[open]){overflow:hidden}
     <button type="button" id="tourNext" class="primary"><span id="tourNextLabel">次へ</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   </div>
 </aside>
-<script src="./head.js?v=costs-2"></script>
-<script src="./head-help.js?v=2" defer></script>
+<dialog id="practiceDialog" aria-labelledby="practiceTitle">
+  <div id="practiceBar">
+    <p><strong id="practiceTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6c0 5 6 9 9 10 3-1 9-5 9-10V6zM8 12l3 3 5-6"/></svg>練習モード</strong>
+      <span><span class="longHint">標準の作例です。</span>変更は保存されません</span></p>
+    <button type="button" id="practiceExit">練習を終了</button>
+  </div>
+  <div id="practiceWait"><p role="status" id="practiceStatus"></p><button type="button" id="practiceRetry" hidden>もう一度読み込む</button></div>
+</dialog>
+<dialog id="practiceConfirm" aria-labelledby="practiceQuestion" aria-describedby="practiceImpact">
+  <h2 id="practiceQuestion">練習を終わりますか？</h2>
+  <p id="practiceImpact">練習中の変更だけを消して、元の画面に戻ります。次からの入力は通常どおり保存されます。</p>
+  <div><button type="button" id="practiceContinue" autofocus>練習を続ける</button><button type="button" id="practiceFinish" class="primary">元の画面に戻る</button></div>
+</dialog>
+<script src="./head.js?v=practice-1"></script>
+<script src="./head-help.js?v=3" defer></script>
 </body></html>

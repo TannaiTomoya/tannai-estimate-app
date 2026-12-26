@@ -1184,7 +1184,8 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   const headVersion='#head-v1=';
   const fields=[...dims,'quantity','price','markup','workers','days','labor','misc'];
   const standard=Object.fromEntries(dims.map(id=>[id,Number($(id).defaultValue)]));
-  const isPublic=document.documentElement.hasAttribute('data-public');
+  const practice=document.documentElement.hasAttribute('data-practice');
+  const isPublic=!practice&&document.documentElement.hasAttribute('data-public');
   const number=n=>n.toLocaleString('ja-JP');
   const yen=n=>'¥'+number(n);
   const kg=n=>n.toFixed(2);
@@ -1276,7 +1277,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   const draftNames=[...fields,'shaftThickness'];
   const codec=estimateFormat(bom,draftNames);
   const storageKey='tannai.head.estimates.v1';
-  const office=document.documentElement.dataset.office==='head';
+  const office=!practice&&document.documentElement.dataset.office==='head';
   let sync=null;
   const site=location.hostname==='tannai-estimate-app.vercel.app'||location.pathname.endsWith('/estimate/head.html')?'app':'cad';
   const time=stamp=>new Date(stamp).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -1401,9 +1402,13 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       }
     }catch{node(box,'p','',localProblem);}
   }
-  $('draftHistory').onclick=()=>{listDrafts();$('draftDialog').showModal();};
+  $('draftHistory').onclick=()=>{if(practice)return;listDrafts();$('draftDialog').showModal();};
   $('closeDrafts').onclick=()=>$('draftDialog').close();
   $('saveEstimate').onclick=$('saveParts').onclick=()=>{
+    if(practice){
+      message('保存の練習ができました。ファイルも下書きも作成していません。');
+      return;
+    }
     try{
       const data=capture();
       codec.unpack(data);
@@ -1413,8 +1418,9 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       message('見積ファイルのダウンロードを開始しました。「見積を開く」で再開できます。');
     }catch{message('見積ファイルを保存できませんでした。この画面を閉じずに入力を確認してください。');}
   };
-  $('openEstimate').onclick=()=>$('estimateFile').click();
+  $('openEstimate').onclick=()=>{if(!practice)$('estimateFile').click();};
   $('estimateFile').onchange=async event=>{
+    if(practice)return;
     const file=event.target.files[0];
     event.target.value='';
     if(!file)return;
@@ -1688,7 +1694,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       show('difference',top?'寸法・台数を確認':issue?'材料明細を確認':'単価・工賃を確認');
       $('openCad').removeAttribute('href');
     }
-    if(persist){
+    if(persist&&!practice){
       if(office)sync.changed();
       else autosave();
     }
@@ -1696,12 +1702,13 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       const link=$('openCad');
       link.setAttribute('href',link.getAttribute('href')+'&back='+site+'.'+active.id);
     }
-    for(const id of ['print','dxf','saveCad'])$(id).disabled=!current;
+    $('print').disabled=!current;
+    $('dxf').disabled=$('saveCad').disabled=practice||!current;
     $('openCad').hidden=!current||(!isPublic&&!office);
     if(office&&current)$('openCad').href='/office/cad';
-    const tooLong=current&&bom.encode(input).split('~')[1].length>1350;
+    const tooLong=!practice&&current&&bom.encode(input).split('~')[1].length>1350;
     problem('shareError',tooLong?'明細が問い合わせの文字数上限を超えました。部品名や規格を短くするか、印刷・PDF保存をご利用ください。':'');
-    $('inquire').disabled=!current||!$('linkError').hidden||!!tooLong;
+    $('inquire').disabled=practice||!current||!$('linkError').hidden||!!tooLong;
   }
   for(const id of fields)$(id).addEventListener('input',update);
   for(const id of dims.slice(0,2))$(id+'Range').addEventListener('input',e=>{$(id).value=e.target.value;update();});
@@ -1714,15 +1721,16 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     if(office){
       if(!sync.allowReplace())return;
       sync.detach();
-    }else if(!archive())return;
+    }else if(!practice&&!archive())return;
     clearEdits();shaft.value=shaft.defaultValue;
-    if(location.hash.startsWith('#head'))history.replaceState(history.state,'',location.pathname+location.search);
+    if(!practice)clearHash();
     problem('linkError');
     for(const id of fields)$(id).value=$(id).defaultValue;
     for(const id of ['grid','dim','axis'])if($(id).getAttribute('aria-pressed')==='false')$(id).click();
     update(false);globalThis.CadPreview.fit();
   };
   function save(data,type,ext,filename=current.title){
+    if(practice)return;
     const link=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));
     link.href=url;link.download=filename+ext;document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -1773,7 +1781,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     }
   }
   $('inquire').onclick=()=>{
-    if(office)return;
+    if(office||practice)return;
     update(false);
     if($('inquire').disabled)return;
     const hash=bom.encode(current.input);
@@ -1818,6 +1826,16 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
         window.location.assign(url);
       }
     };
+  }else if(practice){
+    // No start(), OfficeSync, hash restoration or storage in this document.
+    for(const id of draftNames)$(id).autocomplete='off';
+    for(const id of ['draftHistory','openEstimate','estimateFile'])$(id).disabled=true;
+    for(const id of ['saveEstimate','saveParts']){
+      $(id).textContent='保存の練習';
+      $(id).title='実際には保存しません';
+    }
+    status('練習用の作例です。変更は保存されません。');
+    update(false);
   }else start();
 })();
 
@@ -1960,6 +1978,8 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   'use strict';
   const $=id=>document.getElementById(id);
   const dialog=document.createElement('dialog');
+  const practice=document.documentElement.hasAttribute('data-practice');
+  const practicing=()=>practice||$('practiceDialog').open;
   dialog.id='headPrintDialog';
   dialog.setAttribute('aria-labelledby','headPrintName');
   dialog.innerHTML=`
@@ -1988,6 +2008,10 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       <button id="printNow" type="button">印刷・PDFに保存</button>
     </footer>`;
   document.body.append(dialog);
+  if(practice){
+    $('headPrintName').textContent='印刷プレビュー（練習用）';
+    $('printNow').hidden=true;
+  }
   const mode=$('printMode'),paper=$('printPaper'),scale=$('printScale'),pages=$('headPrintPages');
   const host=$('paperOutput'),pageStyle=document.createElement('style');
   document.head.append(pageStyle);
@@ -2157,7 +2181,8 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
       }
       meta.textContent=sheets.length+'ページ'+(result?'　S=1/'+result.d:'');
       hint.textContent=(result?.small?'図面の文字が小さめです。':'')+paper.value+'横、倍率100％、余白なし、ヘッダーとフッターなし。'+(drawing?'図面右下の50 mm線を実測してください。':'');
-      run.disabled=false;
+      run.disabled=practice;
+      if(practice)hint.textContent='練習用のプレビューです。印刷やPDF保存はできません。';
     }catch(e){
       const error=document.createElement('p');error.className='hpProblem';
       error.textContent=e.message;pages.replaceChildren(error);
@@ -2171,7 +2196,7 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
     update();
     if(!dialog.open)dialog.showModal();
   }
-  function print(){if(update(false))window.print();}
+  function print(){if(!practicing()&&update(false))window.print();}
   const zoom=$('printZoom');
   zoom.addEventListener('click',()=>{
     const position=(pages.scrollTop+pages.clientHeight/2)/pages.scrollHeight;
@@ -2187,9 +2212,9 @@ globalThis.TannaiTotals = computeEstimateTotals; })();
   window.addEventListener('keydown',event=>{
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='p'&&!event.altKey&&!event.isComposing){
       event.preventDefault();event.stopImmediatePropagation();
-      if(!event.repeat){if(dialog.open)print();else show();}
+      if(!event.repeat&&!$('practiceDialog').open){if(dialog.open)print();else show();}
     }
   },true);
-  window.addEventListener('beforeprint',()=>update(false));
+  window.addEventListener('beforeprint',()=>{if(!practicing())update(false);});
   window.addEventListener('afterprint',()=>{if(!dialog.open){pages.replaceChildren();host.replaceChildren();pageStyle.textContent='';}});
 })();
