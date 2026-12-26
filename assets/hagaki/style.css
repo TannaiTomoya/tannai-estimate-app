@@ -758,3 +758,24 @@ a{color:#7ec8ff}
   #guideWrap{font-size:11px}
  }
 }
+
+@media screen{
+ #privateLock{font-size:13px;white-space:nowrap;gap:5px;background:#122f49;color:#d5eaff;border-color:#397cb5;padding:8px 10px}
+ #privateLock svg{width:16px;height:16px}
+ #privateGate{position:fixed;inset:0;display:grid;place-items:safe center;overflow:auto;background:radial-gradient(ellipse at 50% 18%,#112e43,#061019 70%);padding:24px 14px;z-index:1000}
+ #privateGate:not([hidden])~#app,body.privateAway #app{visibility:hidden}
+ #privateForm{display:grid;gap:14px;width:min(100%,424px);min-width:0;grid-template-columns:minmax(0,1fr);background:#0a1c29;color:#e7f3fa;border:1px solid #285068;border-radius:12px;box-shadow:0 24px 72px #01090e88;padding:clamp(19px,5vw,32px)}
+ #privateForm .privateBrand{display:flex;align-items:center;gap:9px;color:#8bd6ff;font-size:13px;font-weight:600}
+ #privateForm svg{width:23px;height:23px}
+ #privateForm h1{font-size:clamp(19px,5vw,23px);line-height:1.5;margin:0}
+ #privateForm p,#privateForm small{margin:0;color:#b5cedc;line-height:1.75}
+ #privateForm label{display:grid;gap:6px;font-size:14px;color:#daeaf3;min-width:0}
+ #privateForm input{width:100%;min-width:0;font-size:16px;padding:10px 11px;border:1px solid #39627d;border-radius:5px;color:white;background:#04121d}
+ #privateForm :focus-visible,#privateLock:focus-visible{outline:2px solid #7ccafa;outline-offset:3px}
+ #privateForm button{justify-content:center;min-height:44px;font-size:15px}
+ #privateError{color:#ffd1a3;line-height:1.6}
+ #privateError:empty{display:none}
+ @media (max-width:1040px){#privateLock{padding-inline:7px}#privateLock .ico{display:none}#app footer>.status{min-width:0;margin-inline:0}}
+ @media (max-width:790px){#app[data-purpose="personal"] footer>.status{flex:1 1 100%;order:1}#privateLock{margin-left:auto}}
+}
+@media print{#privateGate:not([hidden])~#printArea{display:none!important}}
