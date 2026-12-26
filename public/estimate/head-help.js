@@ -121,6 +121,7 @@
     active = key;
     byId("helpIndex").hidden = true;
     byId("helpDetail").hidden = false;
+    byId("tourCosts").hidden = inEditor || key !== "costs";
     const heading = byId("helpHeading");
     heading.textContent = inEditor ? "公開する6項目の意味" : topic.title;
     const steps = byId("helpSteps"), definitions = byId("helpTerms");
@@ -174,6 +175,7 @@
   go.onclick = () => {
     const target = byId(go.dataset.helpGo);
     if (!target) return;
+    endTour();
     dialog.close();
     unmark();
     marked = target;
@@ -201,4 +203,127 @@
   trigger("helpOpen");
   trigger("helpCosts", "costs");
   if (office) trigger("rateHelp", "costs", true);
+
+  // Keep the walkthrough separate from both the timed one-off highlight and
+  // the estimate editor. Resolve targets on demand: part rows can be rebuilt.
+  const tour = byId("headTour"), next = byId("tourNext"), prev = byId("tourPrev");
+  const field = (id, group) => () => byId(id).closest(group);
+  const general = [
+    [field("diameter", ".dimension"), "羽根外径", "外径を mm で入れるか、つまみを動かします。入力すると下書きに保存されます。"],
+    [field("length", ".dimension"), "本体長さ", "上の継手を含めずに、本体の長さを mm で入れます。"],
+    [field("wingThickness", ".pair"), "羽根の厚さ", "左は攪拌・共回り羽根、右は掘削羽根の板厚です。"],
+    [field("shaftThickness", ".shaftBox"), "主軸パイプの肉厚", "「20 mm」か「45 mm」を押すと、断面と金額が変わります。数値の直接入力もできます。"],
+    [field("quantity", ".qtyrow"), "製作台数", "「＋」「−」で台数を合わせます。諸経費は台数にかかわらず1件分です。"],
+    [() => byId("measure"), "図面で長さを測る", "「測定」を押し、図面の始点と終点を押します。左上で距離を見て、もう一度「測定」で終わります。"],
+    [() => byId("rows").firstElementChild || byId("emptyRows"), "材料明細の訂正", "直したい行の部品名や寸法、単価を押して書き換えます。色の付いた欄は訂正済みです。"],
+    [field("addPart", ".partTools"), "部品の追加", "種類を選び「＋ 部品を追加」を押すと、ここに新しい行ができます。追加したら空欄を埋めます。"],
+    [field("price", ".pair"), "今回の単価・工賃", "必要な欄だけ税抜で直します。公開作例の金額は変わりません。「6項目の説明」から各欄を順に確認できます。"],
+    [() => byId("totalWithTax"), "税込の概算額", "台数分の合計です。材料費・工賃・諸経費と消費税の内訳も確認します。"],
+    office
+      ? [() => byId("officeSave"), "社内クラウドへの保存", "編集後は「今すぐ保存」を押し、「クラウドに保存済み」を確認します。続きは「クラウド一覧」から開けます。"]
+      : [() => byId("saveEstimate"), "明細も一緒に保存", "「見積を保存」でファイルを残せます。同じブラウザの下書きは「下書き一覧」から開けます。"],
+    [() => byId("print"), "印刷プレビュー", "図面と概算額を確認します。概算見積書には仕入れ額も載ります。「完了」で案内だけを終了します。"],
+  ];
+  const costs = [
+    ["price", "鋼材単価", "1 kg の仕入れ値を税抜で入れます。入力すると今回の下書きに自動保存されます。"],
+    ["markup", "材料の掛け率", "仕入れ額に掛ける倍率です。例えば、1万円に 1.2 を掛けると材料費は1万2千円です。"],
+    ["workers", "作業人数", "1台を作る人数を入れます。"],
+    ["days", "作業日数", "1台にかかる日数です。半日なら 0.5 と入れます。"],
+    ["labor", "1人1日の工賃", "1人分の日当を入れます。2人で2日、日当5万円なら1台の工賃は20万円です。"],
+    ["misc", "諸経費", "案件全体の金額です。台数が増えても1回だけ加えます。"],
+  ].map(([id, title, text]) => [field(id, "label"), title, text]);
+
+  let steps, position, current, frame, observer;
+  const viewport = window.visualViewport;
+  function locate() {
+    if (!steps || document.querySelector("dialog[open]")) return;
+    const [find, title, text] = steps[position];
+    let target = find(), instruction = text;
+    if (target.id === "emptyRows") {
+      instruction = "明細が空です。「次へ」で、部品を追加する場所を確認できます。";
+    } else if ((target.id === "totalWithTax" && byId("print").disabled) ||
+               ((target.id === "print" || target.id === "measure") && target.disabled)) {
+      target = ["partProblem", "geometryError", "priceError"].map(byId).find(el => !el.hidden) || target;
+      instruction = "入力を確認してください。緑の枠の注意文に沿って直すと、この手順に戻ります。";
+    }
+    if (current !== target) {
+      current?.removeAttribute("data-tour-mark");
+      current = target;
+      current.setAttribute("data-tour-mark", "");
+    }
+    byId("tourTitle").textContent = title;
+    byId("tourText").textContent = instruction;
+    // Leave room for the sticky office bar, the guide and short viewports.
+    const panel = tour.getBoundingClientRect();
+    document.body.style.setProperty("--tour-height", (window.innerHeight - panel.top) + "px");
+    if (target.id === "officeSave") return; // already pinned to the top
+    const rect = target.getBoundingClientRect();
+    const inset = (byId("officeBar")?.getBoundingClientRect().height || 0) + 16;
+    const room = panel.top - inset - rect.height - 16;
+    const gap = target.id === "measure" ? 14 : Math.max(0, room * 0.38);
+    window.scrollTo({top:window.scrollY + rect.top - inset - gap, behavior:"instant"});
+  }
+  function refresh() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(locate);
+  }
+  function showStep(index) {
+    position = index;
+    prev.disabled = index === 0;
+    byId("tourNextLabel").textContent = index === steps.length - 1 ? "完了" : "次へ";
+    byId("tourCount").textContent = (index + 1) + " / " + steps.length;
+    byId("tourProgress").style.width = 100 * (index + 1) / steps.length + "%";
+    if (index === 0) next.focus({preventScroll:true});
+    locate();
+  }
+  function escape(event) {
+    if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    endTour();
+  }
+  function endTour() {
+    if (!steps) return;
+    steps = null;
+    if (frame) cancelAnimationFrame(frame);
+    observer.disconnect();
+    window.removeEventListener("keydown", escape, true);
+    window.removeEventListener("resize", refresh);
+    viewport?.removeEventListener("resize", refresh);
+    current?.removeAttribute("data-tour-mark");
+    current = null;
+    tour.hidden = true;
+    document.body.style.removeProperty("--tour-height");
+  }
+  function startTour(sequence) {
+    endTour();
+    unmark();
+    dialog.close();
+    steps = sequence;
+    tour.hidden = false;
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("resize", refresh);
+    viewport?.addEventListener("resize", refresh);
+    observer = new MutationObserver(changes => {
+      if (changes.some(change => change.attributeName === "open" ||
+          !current?.isConnected || current?.hidden || current?.disabled ||
+          current?.id === "totalWithTax" || current?.id === "emptyRows")) refresh();
+    });
+    observer.observe(byId("rows"), {childList:true});
+    for (const id of ["partProblem","priceError","geometryError","measure","print","emptyRows"]) {
+      observer.observe(byId(id), {attributeFilter:["disabled","hidden"]});
+    }
+    for (const modal of document.querySelectorAll("dialog")) observer.observe(modal, {attributeFilter:["open"]});
+    showStep(0);
+  }
+  byId("tourStart").hidden = false;
+  byId("tourStart").onclick = () => startTour(general);
+  byId("tourCosts").onclick = () => startTour(costs);
+  prev.onclick = () => { if (steps && position > 0) showStep(position - 1); };
+  next.onclick = () => {
+    if (!steps) return;
+    if (position === steps.length - 1) endTour();
+    else showStep(position + 1);
+  };
+  byId("tourEnd").onclick = endTour;
 })();

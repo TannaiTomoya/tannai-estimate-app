@@ -349,6 +349,57 @@ html:has(#headHelp[open]){overflow:hidden}
 }
 @media print{#headHelp[open],#headHelp::backdrop,#helpOpen,.helpHint{display:none!important}}
 
+/* The walkthrough stays out of the document flow and leaves the form editable. */
+#headHelp .tourLaunch{display:flex;width:100%;justify-content:space-between;text-align:left;padding:11px 15px;min-height:48px;font-size:16px}
+#headHelp .tourLaunch svg{flex:none;width:20px;height:20px}
+#tourHint{font-size:14px;line-height:1.6;color:#425c67;margin:7px 2px 12px}
+#headHelp #tourCosts{margin:12px 0 0;color:#005f50;background:#f1faf7;border-color:#99caba}
+@media screen{
+ body:has(#headTour:not([hidden])){padding-bottom:calc(var(--tour-height,160px) + 18px)}
+ body:has(#headTour:not([hidden])) .mobileSum{display:none}
+ body:has(#headTour:not([hidden])) #toast{bottom:calc(var(--tour-height,160px) + 12px);pointer-events:none}
+ body:has(dialog[open]) #headTour{visibility:hidden}
+ [data-tour-mark]{outline:4px solid #008349!important;outline-offset:3px;box-shadow:0 0 0 3px white,0 0 0 10px #9ce8bf!important;border-radius:6px}
+ .partRow[data-tour-mark],.partTools[data-tour-mark],.rates .pair[data-tour-mark]{
+   outline-offset:-4px;box-shadow:inset 0 0 0 7px #bcf0d2!important}
+ #totalWithTax[data-tour-mark]{outline-color:#46ee94!important;box-shadow:0 0 0 3px #123a45!important}
+ #officeBar [data-tour-mark]{outline-color:#53f39c!important;outline-offset:1px;box-shadow:none!important}
+ #headTour{position:fixed;z-index:10;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+   width:min(790px,calc(100% - 32px));border:1px solid #99c9b5;border-radius:14px;overflow:hidden;
+   padding:17px 19px 15px;background:white;box-shadow:0 5px 28px #082f3970;display:flex;align-items:center;gap:20px}
+ #tourTrack{position:absolute;top:0;left:0;right:0;height:5px;background:#d8eee5}
+ #tourTrack span{display:block;height:100%;background:#00834e}
+ #tourInfo{flex:1;min-width:0}
+ #tourInfo h3{white-space:normal;font-size:18px;line-height:1.45;gap:10px}
+ #tourCount{flex:none;border-radius:5px;padding:3px 9px;font:700 15px/1.45 Arial,sans-serif;color:white;background:#006d50}
+ #tourText{font-size:16px;line-height:1.55;margin-top:6px}
+ #headTour .tourNav{display:flex;gap:8px;align-items:center}
+ #headTour button{font-size:16px;min-height:46px;padding:9px 15px;border-radius:8px}
+ #headTour #tourEnd{border:none;text-decoration:underline;text-underline-offset:4px;color:#425c67;padding-inline:8px}
+ #headTour #tourNext{min-width:98px}
+ #headTour #tourNext svg{stroke-width:2.2}
+ @media(min-width:736px) and (min-height:521px){
+   #tourText{min-height:3.1em}
+ }
+ @media(max-width:735px){
+   #headTour{display:block;width:100%;border-radius:13px 13px 0 0;bottom:0;padding:14px 14px calc(10px + env(safe-area-inset-bottom))}
+   #headTour .tourNav{margin-top:10px}
+   #headTour button{flex:1}
+   #headTour #tourEnd{flex:none;margin-right:auto}
+   #headTour #tourNext{flex:1.35}
+   #tourInfo h3{font-size:17px}
+   #tourText{font-size:15px}
+ }
+ @media(max-height:520px){
+   #headTour{bottom:0;padding:9px 12px 6px;border-radius:10px 10px 0 0;gap:10px}
+   #tourInfo h3{font-size:16px}
+   #tourText{font-size:14px;margin-top:2px}
+   #headTour .tourNav{margin-top:5px;gap:6px}
+   #headTour button{min-height:40px;padding:5px 10px}
+ }
+}
+@media print{#headTour{display:none!important}}
+
 #paperOutput{display:none}
 #headPrintDialog{
   --hp-ink:#162f3b;--hp-accent:#006c5b;--hp-rule:#d0dcdf;
@@ -566,10 +617,13 @@ html:has(#headHelp[open]){overflow:hidden}
   <div id="helpBody">
     <div id="helpIndex">
       <p id="helpIntro"></p>
+      <button type="button" class="primary tourLaunch" id="tourStart" aria-describedby="tourHint" hidden>操作ガイドを始める<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <p id="tourHint">「次へ」で緑の枠が順に移ります。見るだけでも進めます。実際に入力すると、今の下書きに自動保存されます。</p>
       <div id="helpMenu"></div>
     </div>
     <div id="helpDetail" hidden>
       <h3 id="helpHeading" tabindex="-1"></h3>
+      <button type="button" class="tourLaunch" id="tourCosts" hidden>6項目を順に見る<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
       <ol id="helpSteps"></ol>
       <dl id="helpTerms"></dl>
       <p id="helpNote"></p>
@@ -580,6 +634,18 @@ html:has(#headHelp[open]){overflow:hidden}
     <button type="button" id="helpGo" class="primary"></button>
   </div>
 </dialog>
+<aside id="headTour" aria-label="操作ガイド" hidden>
+  <div id="tourTrack" aria-hidden="true"><span id="tourProgress"></span></div>
+  <div id="tourInfo" aria-live="polite" aria-atomic="true">
+    <h3><span id="tourCount"></span><span id="tourTitle"></span></h3>
+    <p id="tourText"></p>
+  </div>
+  <div class="tourNav">
+    <button type="button" id="tourEnd" title="ガイドを終了（Esc）">終了</button>
+    <button type="button" id="tourPrev">戻る</button>
+    <button type="button" id="tourNext" class="primary"><span id="tourNextLabel">次へ</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+  </div>
+</aside>
 <script src="./head.js?v=costs-2"></script>
-<script src="./head-help.js?v=1" defer></script>
+<script src="./head-help.js?v=2" defer></script>
 </body></html>
