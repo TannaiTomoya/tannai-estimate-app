@@ -1,0 +1,13 @@
+#officeRate{padding:16px;border-top:1px solid var(--rule);font-size:13px}
+#officeRate button{min-height:44px;white-space:normal}
+#rateOpen{width:100%;color:var(--teal)}
+#rateStatus{margin-top:8px;line-height:1.65}
+#rateDialog{margin:auto;width:min(440px,94vw);max-height:90dvh;border:0;border-radius:12px;padding:20px;overflow:auto;color:var(--ink);font-size:15px;line-height:1.6}
+#rateDialog::backdrop{background:#071d2aba}
+#rateDialog h3{font-size:18px}
+#rateNotice{margin:12px 0}
+#rateMessage{margin-bottom:14px;background:var(--light);padding:10px;font-weight:600;white-space:pre-line}
+#rateDialog .field{min-height:44px;margin-top:6px}
+#rateDialog .rateActions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:14px}
+#rateDialog button{font-size:14px;padding-inline:10px;flex:auto}
+@media print{#officeRate,#rateDialog{display:none!important}}
