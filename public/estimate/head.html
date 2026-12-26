@@ -290,6 +290,65 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
  .partSave{padding:10px 12px}
 }
 
+/* On-demand instructions. Keep them out of the estimate and the print sheets. */
+#helpOpen{background:#e4f5f0;border-color:#8cc6b7;color:#005d4d;min-height:41px;padding:7px 14px;font-size:15px}
+#helpOpen svg{width:19px;height:19px}
+#helpOpen:hover{background:#d2ece5}
+.helpHint{color:var(--teal);text-decoration:underline;text-underline-offset:4px;background:transparent;border:0;padding:6px 3px;min-height:40px;font-size:14px}
+.rates .grouphead{flex-wrap:wrap;gap:0 8px}
+.rates .grouphead h3{gap:5px}
+#headHelp{margin:auto;border:0;padding:0;width:min(552px,95vw);max-width:100%;max-height:90vh;max-height:92dvh;overflow:hidden;border-radius:14px;background:white;color:var(--ink);font-size:16px;box-shadow:0 18px 60px #102a3b33}
+#headHelp[open]{display:flex;flex-direction:column}
+#headHelp::backdrop{background:#081f30aa}
+html:has(#headHelp[open]){overflow:hidden}
+#headHelp button{white-space:normal;min-height:44px;font-size:15px}
+#headHelp h2{font-size:20px}
+#headHelp h3{white-space:normal;font-size:20px;line-height:1.5}
+#headHelp :is(h3,h2):focus{outline:none}
+#headHelp .helpBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 22px;border-bottom:1px solid var(--rule)}
+#helpClose{flex-shrink:0}
+#helpBody{min-height:0;padding:18px 22px;overflow:auto;overscroll-behavior:contain;line-height:1.7}
+#helpIntro,#helpNote{font-size:15px;background:#eaf6f2;color:#124f45;border-radius:7px;padding:11px 14px}
+#helpIntro{margin-bottom:12px}
+#helpMenu button{width:100%;justify-content:flex-start;gap:14px;text-align:left;font-size:17px;min-height:55px;line-height:1.5;border:none;border-radius:0;padding:11px 8px}
+#helpMenu button+button{border-top:1px solid var(--rule)}
+#helpMenu button svg{flex:none;width:22px;height:22px;color:var(--teal)}
+#helpMenu button::after{content:"";margin:0 4px 0 auto;width:8px;height:8px;flex:none;border:solid var(--teal);border-width:2px 2px 0 0;transform:rotate(45deg)}
+#helpSteps{list-style:none;margin:14px 0 0;padding:0;counter-reset:step}
+#helpSteps li{display:flex;gap:11px;margin-bottom:14px}
+#helpSteps li::before{counter-increment:step;content:counter(step);flex:none;border-radius:50%;width:27px;height:27px;line-height:27px;text-align:center;color:white;background:var(--teal);font-weight:700;font-size:15px}
+#helpSteps li:only-child::before{display:none}
+#helpTerms{margin:10px 0 0}
+#helpTerms dt{font-weight:700;color:#005f50}
+#helpTerms dd{margin:0 0 11px}
+#headHelp .helpActions{display:flex;gap:10px;padding:14px 22px;border-top:1px solid var(--rule);background:#f6f9f9}
+#helpGo{flex:1}
+#helpBack{flex-shrink:0}
+[data-help-mark]{outline:3px solid #007561!important;outline-offset:3px;box-shadow:0 0 0 7px #9fe5ce!important}
+.grouphead:has([data-help-mark]){background:#def4eb}
+@media(max-width:735px){
+ .titlebar .other{gap:12px}
+ .titlebar{flex-wrap:wrap;gap:6px;padding:7px 0}
+ #helpOpen{font-size:14px;padding:6px 10px}
+}
+@media(max-width:565px){
+ .titlebar>div:first-child{flex-wrap:wrap;flex:1;gap:4px 7px}
+ .titlebar h2{width:100%}
+ .titlebar .model:nth-child(2){border:none;padding-left:0}
+ #headHelp .helpBar,#headHelp .helpActions{padding:10px 12px}
+ #helpBody{padding:14px}
+ #headHelp h2,#headHelp h3{font-size:18px}
+ #helpMenu button{gap:10px;padding:10px 3px;font-size:16px}
+ #headHelp .helpActions button{padding:8px}
+}
+@media(max-width:360px){
+ .titlebar .other{gap:7px}
+ #helpOpen svg{display:none}
+ #headHelp h2,#headHelp h3{font-size:17px}
+ #helpMenu button{gap:8px}
+}
+@media print{#headHelp[open],#headHelp::backdrop,#helpOpen,.helpHint{display:none!important}}
+
 #paperOutput{display:none}
 #headPrintDialog{
   --hp-ink:#162f3b;--hp-accent:#006c5b;--hp-rule:#d0dcdf;
@@ -369,7 +428,10 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
 <main class="frame">
   <div class="titlebar">
     <div><h2>改良ヘッド</h2><span class="model">共回り防止付</span><span class="model">6-80M</span></div>
-    <div class="other"><a class="simple" href="/" rel="noopener noreferrer" target="_blank">見積もりアプリへ ↗</a><button class="simple" id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 2 8"/></svg>初期値に戻す</button></div>
+    <div class="other">
+      <button id="helpOpen" type="button" aria-haspopup="dialog" aria-controls="headHelp" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>使い方</button>
+      <a class="simple" href="/" rel="noopener noreferrer" target="_blank">見積もりアプリへ ↗</a><button class="simple" id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 2 8"/></svg>初期値に戻す</button>
+    </div>
   </div>
   <section class="draftBar" aria-label="見積もりの保存と再開">
     <div class="draftState"><span id="draftStatus" role="status">入力するとこのブラウザに自動保存</span>
@@ -449,7 +511,7 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
       <p class="transferNote" id="transferNote">材料明細・単価・寸法・概算額・図面をリンクで引き継ぎます。部品名や規格に個人情報・機密情報を入力しないでください。</p>
     </section>
     <section class="card rates" id="rates">
-      <div class="row grouphead"><h3><svg viewBox="0 0 24 24"><path d="M3 5h5m4 0h9M3 12h12m4 0h2M3 19h3m4 0h11"/><circle cx="10" cy="5" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>単価・工賃の設定</h3><span class="hint">仮単価・税抜</span></div>
+      <div class="row grouphead"><h3 id="costsTitle" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M3 5h5m4 0h9M3 12h12m4 0h2M3 19h3m4 0h11"/><circle cx="10" cy="5" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>単価・工賃の設定<small>税抜</small></h3><button type="button" class="helpHint" id="helpCosts" hidden aria-haspopup="dialog" aria-controls="headHelp">6項目の説明</button></div>
       <div class="pair">
         <label>鋼材単価<div class="field"><input id="price" type="number" inputmode="numeric" min="1" max="10000" value="380" required><span>円/kg</span></div></label>
         <label>材料の掛け率<div class="field"><input id="markup" type="number" inputmode="decimal" min="1" max="3" step="0.01" value="1.2" required><span>倍</span></div></label>
@@ -496,5 +558,28 @@ footer.frame{border-top:1px solid var(--rule);margin:19px auto 0;padding:16px 0 
 <div class="mobileSum"><span>概算・税込</span><b id="mobileTotal">—</b><button class="simple" id="goTotals">内訳・問い合わせ</button></div>
 <div id="toast" role="status" hidden></div>
 <input type="hidden" id="title"><input hidden type="checkbox" id="checked" disabled>
+<dialog id="headHelp" aria-labelledby="helpTitle">
+  <div class="helpBar">
+    <h2 id="helpTitle" tabindex="-1" autofocus>改良ヘッドの使い方</h2>
+    <button type="button" id="helpClose">閉じる</button>
+  </div>
+  <div id="helpBody">
+    <div id="helpIndex">
+      <p id="helpIntro"></p>
+      <div id="helpMenu"></div>
+    </div>
+    <div id="helpDetail" hidden>
+      <h3 id="helpHeading" tabindex="-1"></h3>
+      <ol id="helpSteps"></ol>
+      <dl id="helpTerms"></dl>
+      <p id="helpNote"></p>
+    </div>
+  </div>
+  <div class="helpActions" id="helpActions" hidden>
+    <button type="button" id="helpBack">一覧に戻る</button>
+    <button type="button" id="helpGo" class="primary"></button>
+  </div>
+</dialog>
 <script src="./head.js?v=costs-2"></script>
+<script src="./head-help.js?v=1" defer></script>
 </body></html>

@@ -5,6 +5,9 @@
 #rateDialog{margin:auto;width:min(570px,95vw);max-height:92vh;max-height:92dvh;border:0;border-radius:12px;padding:22px;overflow:auto;overscroll-behavior:contain;color:var(--ink);font-size:15px;line-height:1.55;font-variant-numeric:tabular-nums}
 #rateDialog::backdrop{background:#071d2aba}
 #rateDialog h3{font-size:19px}
+#rateDialog .helpBar{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:4px}
+#rateDialog #rateHelp{padding:0 2px;min-height:34px}
+#rateDialog:has(#rateFields[hidden]) #rateHelp{display:none}
 #rateNotice{margin:10px 0;color:var(--sub);font-size:14px}
 #rateMessage{margin:12px 0;background:#edf6f5;padding:9px 12px;font-weight:600;border-radius:6px}
 #rateMessage[data-alert=true]{background:#fff2e8;color:#8d3219}
